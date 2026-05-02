@@ -9,10 +9,12 @@ class BottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
+
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.background,
-        border: Border(top: BorderSide(color: AppColors.divider, width: 0.5)),
+      decoration: BoxDecoration(
+        color: colors.background,
+        border: Border(top: BorderSide(color: colors.divider, width: 0.5)),
       ),
       child: SafeArea(
         top: false,
@@ -41,7 +43,8 @@ class NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.accent : AppColors.muted;
+    final colors = AppPalette.of(context);
+    final color = selected ? colors.accent : colors.muted;
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,

@@ -180,6 +180,15 @@ class AppState extends ChangeNotifier {
     _saveToPrefs();
   }
 
+  /// Insert a habit at a given index for the selected day (public helper).
+  void insertHabitAt(Habit habit, int index) {
+    final data = selectedDayData;
+    if (index < 0 || index > data.habits.length) index = data.habits.length;
+    data.habits.insert(index, habit);
+    notifyListeners();
+    _saveToPrefs();
+  }
+
   // Streak = consecutive days where at least 1 task was done up to today
   int get currentStreak {
     int streak = 0;

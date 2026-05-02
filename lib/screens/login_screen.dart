@@ -37,8 +37,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
+
     return Scaffold(
-      backgroundColor: AppColors.background,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -51,13 +52,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 style: TextStyle(
                   fontSize: 42,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.text,
+                  color: colors.text,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
                 'Track habits. Build consistency.',
-                style: TextStyle(color: AppColors.muted),
+                style: TextStyle(color: colors.muted),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 56),
@@ -67,11 +68,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 width: 180,
                 height: 140,
                 decoration: BoxDecoration(
-                  color: AppColors.surface,
+                  color: colors.surface,
                   borderRadius: BorderRadius.circular(18),
                 ),
                 alignment: Alignment.center,
-                child: Icon(Icons.hourglass_empty, size: 72, color: AppColors.muted),
+                child: Icon(Icons.hourglass_empty, size: 72, color: colors.muted),
               ),
 
               const SizedBox(height: 48),
@@ -103,7 +104,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     MaterialPageRoute(builder: (_) => const HomeScreen()),
                   );
                 },
-                child: Text('Continue as guest', style: TextStyle(color: AppColors.low)),
+                child: Text('Continue as guest', style: TextStyle(color: colors.low)),
               ),
             ],
           ),

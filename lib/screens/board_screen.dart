@@ -8,33 +8,34 @@ class BoardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
     final entries = [
       _BoardEntry(rank: 1, initials: 'AK', name: 'alex k.', streak: 34, pts: 486, avatarColor: const Color(0xFF2A2218), textColor: const Color(0xFFEF9F27)),
       _BoardEntry(rank: 2, initials: 'PM', name: 'priya m.', streak: 28, pts: 401, avatarColor: const Color(0xFF1A2028), textColor: const Color(0xFF85B7EB)),
       _BoardEntry(rank: 3, initials: 'JT', name: 'james t.', streak: 21, pts: 312, avatarColor: const Color(0xFF1A2218), textColor: const Color(0xFF97C459)),
       _BoardEntry(rank: 4, initials: 'SR', name: 'sarah r.', streak: 17, pts: 245, avatarColor: const Color(0xFF1A1A2E), textColor: const Color(0xFFAFA9EC)),
-      _BoardEntry(rank: 5, initials: 'DL', name: 'dan l.', streak: 14, pts: 198, avatarColor: const Color(0xFF1A1A2E), textColor: AppColors.muted),
-      _BoardEntry(rank: 6, initials: 'MR', name: 'mia r.', streak: 10, pts: 142, avatarColor: const Color(0xFF1A1A2E), textColor: AppColors.muted),
-      _BoardEntry(rank: 7, initials: 'you', name: 'you', streak: state.currentStreak, pts: 98, avatarColor: const Color(0xFF2A1A3E), textColor: AppColors.accent, isMe: true),
+      _BoardEntry(rank: 5, initials: 'DL', name: 'dan l.', streak: 14, pts: 198, avatarColor: const Color(0xFF1A1A2E), textColor: colors.muted),
+      _BoardEntry(rank: 6, initials: 'MR', name: 'mia r.', streak: 10, pts: 142, avatarColor: const Color(0xFF1A1A2E), textColor: colors.muted),
+      _BoardEntry(rank: 7, initials: 'you', name: 'you', streak: state.currentStreak, pts: 98, avatarColor: const Color(0xFF2A1A3E), textColor: colors.accent, isMe: true),
     ];
 
     return SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
         children: [
-          const Text(
+          Text(
             'discipline board',
             style: TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w700,
-              color: AppColors.text,
+              color: colors.text,
               letterSpacing: -0.4,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'global streak leaders',
-            style: TextStyle(fontSize: 13, color: AppColors.inactive),
+            style: TextStyle(fontSize: 13, color: colors.inactive),
           ),
           const SizedBox(height: 24),
 
@@ -59,20 +60,20 @@ class BoardScreen extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppColors.surface,
+              color: colors.surface,
               borderRadius: BorderRadius.circular(16),
             ),
-            child: const Column(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   'HOW POINTS WORK',
-                  style: TextStyle(fontSize: 10, color: AppColors.muted, letterSpacing: 1.0),
+                  style: TextStyle(fontSize: 10, color: colors.muted, letterSpacing: 1.0),
                 ),
-                SizedBox(height: 8),
+                const SizedBox(height: 8),
                 Text(
                   '+1 pt per task  ·  +5 streak bonus/day  ·  +50 on 30-day milestone',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted, height: 1.6),
+                  style: TextStyle(fontSize: 12, color: colors.muted, height: 1.6),
                 ),
               ],
             ),
@@ -114,12 +115,13 @@ class _PodiumChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
     final medals = {1: '🥇', 2: '🥈', 3: '🥉'};
     return Expanded(
       child: Container(
         height: height,
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: colors.surface,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -133,7 +135,7 @@ class _PodiumChip extends StatelessWidget {
             ),
             Text(
               entry.name,
-              style: const TextStyle(fontSize: 10, color: AppColors.inactive),
+              style: TextStyle(fontSize: 10, color: colors.inactive),
               overflow: TextOverflow.ellipsis,
             ),
           ],
@@ -150,17 +152,18 @@ class _BoardRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
     final rankColors = {1: const Color(0xFFEF9F27), 2: const Color(0xFFB4B2A9), 3: const Color(0xFFBA7517)};
-    final rankColor = rankColors[entry.rank] ?? AppColors.inactive;
+    final rankColor = rankColors[entry.rank] ?? colors.inactive;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: entry.isMe ? AppColors.inputFill : AppColors.surface,
+        color: entry.isMe ? colors.inputFill : colors.surface,
         borderRadius: BorderRadius.circular(14),
         border: entry.isMe
-            ? Border.all(color: AppColors.accent, width: 1)
+            ? Border.all(color: colors.accent, width: 1)
             : null,
       ),
       child: Row(
@@ -196,14 +199,14 @@ class _BoardRow extends StatelessWidget {
                       entry.name,
                       style: TextStyle(
                         fontSize: 13,
-                        color: entry.isMe ? AppColors.accent : AppColors.text,
+                        color: entry.isMe ? colors.accent : colors.text,
                       ),
                     ),
                     Text(
                       '🔥 ${entry.streak} day streak',
                       style: TextStyle(
                         fontSize: 10,
-                        color: entry.isMe ? AppColors.accent : AppColors.muted,
+                        color: entry.isMe ? colors.accent : colors.muted,
                       ),
                     ),
                   ],
@@ -214,15 +217,15 @@ class _BoardRow extends StatelessWidget {
             children: [
               Text(
                 '${entry.pts}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.accent,
+                  color: colors.accent,
                 ),
               ),
-              const Text(
+              Text(
                 'pts',
-                style: TextStyle(fontSize: 9, color: AppColors.inactive, letterSpacing: 0.4),
+                style: TextStyle(fontSize: 9, color: colors.inactive, letterSpacing: 0.4),
               ),
             ],
           ),

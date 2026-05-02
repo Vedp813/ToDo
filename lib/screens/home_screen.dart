@@ -21,7 +21,6 @@ class _HomeScreenState extends State<HomeScreen> {
       listenable: _state,
       builder: (context, _) {
         return Scaffold(
-          backgroundColor: AppColors.background,
             body: _tab == 0
               ? _TrackerView(state: _state)
               : BoardScreen(state: _state),
@@ -75,10 +74,24 @@ class _TrackerViewState extends State<_TrackerView> {
     final editable = state.isEditable(state.selectedDay);
     final dayName = _dayLabel(state.selectedDay);
 
+    final colors = AppPalette.of(context);
+
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Top-right theme toggle
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
+            child: Align(
+              alignment: Alignment.topRight,
+              child: IconButton(
+                onPressed: () => ThemeController.instance.toggle(),
+                icon: Icon(ThemeController.instance.isDark ? Icons.wb_sunny : Icons.nights_stay),
+                color: colors.muted,
+              ),
+            ),
+          ),
           // Header
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
@@ -89,18 +102,18 @@ class _TrackerViewState extends State<_TrackerView> {
                   dayName.toUpperCase(),
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.muted,
+                    color: colors.muted,
                     letterSpacing: 1.2,
                     fontWeight: FontWeight.w400,
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   'discipline',
                   style: TextStyle(
                     fontSize: 36,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.text,
+                    color: colors.text,
                     letterSpacing: -0.5,
                   ),
                 ),
@@ -109,11 +122,11 @@ class _TrackerViewState extends State<_TrackerView> {
                 // Stats row
                 Row(
                   children: [
-                        _StatCard(label: 'Streak', value: '${state.currentStreak}', color: const Color(0xFFEF9F27)),
+                            _StatCard(label: 'Streak', value: '${state.currentStreak}', color: const Color(0xFFEF9F27)),
                     const SizedBox(width: 10),
                     _StatCard(label: 'Best', value: '${state.bestStreak}', color: const Color(0xFF4CAF7D)),
                     const SizedBox(width: 10),
-                    _StatCard(label: 'Perfect Days', value: '${state.perfectDays}', color: AppColors.accent),
+                        _StatCard(label: 'Perfect Days', value: '${state.perfectDays}', color: colors.accent),
                   ],
                 ),
                 const SizedBox(height: 20),
@@ -158,7 +171,7 @@ class _TrackerViewState extends State<_TrackerView> {
                   state.isToday(state.selectedDay) ? 'TODAY' : dayName.toUpperCase(),
                   style: TextStyle(
                     fontSize: 11,
-                    color: AppColors.muted,
+                    color: colors.muted,
                     letterSpacing: 1.1,
                     fontWeight: FontWeight.w500,
                   ),
@@ -179,7 +192,7 @@ class _TrackerViewState extends State<_TrackerView> {
           // Divider
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Divider(color: AppColors.divider, height: 1),
+            child: Divider(color: colors.divider, height: 1),
           ),
 
           if (!editable && !state.isFuture(state.selectedDay))
@@ -190,15 +203,15 @@ class _TrackerViewState extends State<_TrackerView> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
-                      color: AppColors.inputFill,
+                      color: colors.inputFill,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: colors.border),
                     ),
                     child: Row(
-                      children: const [
-                        Icon(Icons.lock, size: 14, color: AppColors.muted),
-                        SizedBox(width: 8),
-                        Text('View only', style: TextStyle(fontSize: 12, color: AppColors.text)),
+                      children: [
+                        Icon(Icons.lock, size: 14, color: colors.muted),
+                        const SizedBox(width: 8),
+                        Text('View only', style: TextStyle(fontSize: 12, color: colors.text)),
                       ],
                     ),
                   ),
@@ -222,10 +235,10 @@ class _TrackerViewState extends State<_TrackerView> {
                         alignment: Alignment.centerRight,
                         padding: const EdgeInsets.only(right: 20),
                         decoration: BoxDecoration(
-                          color: AppColors.deleteBg,
+                          color: colors.deleteBg,
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: const Icon(Icons.delete, color: AppColors.danger),
+                        child: Icon(Icons.delete, color: colors.danger),
                       ),
                         onDismissed: (_) {
                         // remove and show undo snackbar
@@ -238,15 +251,14 @@ class _TrackerViewState extends State<_TrackerView> {
                             behavior: SnackBarBehavior.floating,
                             margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            backgroundColor: AppColors.surface,
-                            content: const Text('Task removed', style: TextStyle(color: AppColors.text)),
+                            backgroundColor: colors.surface,
+                            content: Text('Task removed', style: TextStyle(color: colors.text)),
                             action: SnackBarAction(
-                              textColor: AppColors.accent,
+                              textColor: colors.accent,
                               label: 'Undo',
                               onPressed: () {
-                                // restore
-                                state.selectedDayData.habits.insert(removedIndex, removed);
-                                state.notifyListeners();
+                                // restore via AppState API
+                                state.insertHabitAt(removed, removedIndex);
                               },
                             ),
                           ),
@@ -284,18 +296,18 @@ class _TrackerViewState extends State<_TrackerView> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.inbox, size: 48, color: AppColors.muted),
+                          Icon(Icons.inbox, size: 48, color: colors.muted),
                           const SizedBox(height: 12),
                           Text(
                             'No tasks added',
-                            style: TextStyle(fontSize: 18, color: AppColors.text, fontWeight: FontWeight.w600),
+                            style: TextStyle(fontSize: 18, color: colors.text, fontWeight: FontWeight.w600),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             state.isFuture(state.selectedDay)
                                 ? 'This is a future day and has no tasks.'
                                 : 'You didn\'t add any tasks on ${_dayLabel(state.selectedDay)} ${state.selectedDay.day}.',
-                            style: TextStyle(color: AppColors.low),
+                            style: TextStyle(color: colors.low),
                           ),
                         ],
                       ),
@@ -324,11 +336,12 @@ class _StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: colors.surface,
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(
@@ -344,9 +357,9 @@ class _StatCard extends StatelessWidget {
             const SizedBox(height: 4),
             Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
-                color: AppColors.muted,
+                color: colors.muted,
                 letterSpacing: 0.3,
               ),
             ),
@@ -374,6 +387,7 @@ class _DayChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
     const dayAbbr = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     final abbr = dayAbbr[day.weekday - 1];
     final num = day.day;
@@ -389,10 +403,10 @@ class _DayChip extends StatelessWidget {
             Container(
               decoration: BoxDecoration(
                 color: isSelected
-                    ? AppColors.accent
+                    ? colors.accent
                     : isFuture
-                        ? AppColors.future
-                        : AppColors.surface,
+                        ? colors.future
+                        : colors.surface,
                 borderRadius: BorderRadius.circular(16),
               ),
               width: 60,
@@ -404,11 +418,11 @@ class _DayChip extends StatelessWidget {
                     abbr,
                     style: TextStyle(
                       fontSize: 12,
-                        color: isSelected
+                      color: isSelected
                           ? Colors.white.withOpacity(0.8)
                           : isFuture
-                            ? AppColors.dim
-                            : AppColors.muted,
+                              ? colors.dim
+                              : colors.muted,
                       fontWeight: FontWeight.w400,
                     ),
                   ),
@@ -418,11 +432,7 @@ class _DayChip extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
-                        color: isSelected
-                          ? Colors.white
-                          : isFuture
-                            ? AppColors.dim
-                            : AppColors.text,
+                      color: isSelected ? Colors.white : (isFuture ? colors.dim : colors.text),
                     ),
                   ),
                 ],
@@ -432,7 +442,7 @@ class _DayChip extends StatelessWidget {
               Positioned(
                 right: 4,
                 top: 4,
-                child: Icon(Icons.lock, size: 12, color: AppColors.muted),
+                child: Icon(Icons.lock, size: 12, color: colors.muted),
               ),
           ],
         ),
@@ -458,6 +468,7 @@ class _HabitRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
     return Column(
       children: [
         GestureDetector(
@@ -480,13 +491,13 @@ class _HabitRow extends StatelessWidget {
                           height: 22,
                           margin: const EdgeInsets.only(right: 12),
                           decoration: BoxDecoration(
-                            color: AppColors.deleteBg,
+                            color: colors.deleteBg,
                             borderRadius: BorderRadius.circular(11),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.close,
                             size: 13,
-                            color: AppColors.danger,
+                            color: colors.danger,
                           ),
                         ),
                       ),
@@ -496,16 +507,14 @@ class _HabitRow extends StatelessWidget {
                       width: 28,
                       height: 28,
                       decoration: BoxDecoration(
-                        color: isDone ? AppColors.accent : Colors.transparent,
+                        color: isDone ? colors.accent : Colors.transparent,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isDone ? AppColors.accent : AppColors.border,
+                          color: isDone ? colors.accent : colors.border,
                           width: 1.5,
                         ),
                       ),
-                      child: isDone
-                          ? const Icon(Icons.check, size: 16, color: Colors.white)
-                          : null,
+                      child: isDone ? const Icon(Icons.check, size: 16, color: Colors.white) : null,
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -517,21 +526,17 @@ class _HabitRow extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w400,
-                              color: isDone
-                                  ? AppColors.low
-                                  : editable
-                                      ? AppColors.text
-                                      : AppColors.inactive,
+                              color: isDone ? colors.low : (editable ? colors.text : colors.inactive),
                               decoration: isDone ? TextDecoration.lineThrough : null,
-                              decorationColor: AppColors.accent,
+                              decorationColor: colors.accent,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
                             habit.subtitle,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
-                              color: AppColors.inactive,
+                              color: colors.inactive,
                             ),
                           ),
                         ],
@@ -543,7 +548,7 @@ class _HabitRow extends StatelessWidget {
             ),
           ),
         ),
-        Divider(color: AppColors.divider, height: 1),
+        Divider(color: colors.divider, height: 1),
       ],
     );
   }
@@ -558,10 +563,12 @@ class _AddHabitButton extends StatelessWidget {
     final nameCtrl = TextEditingController();
     final subCtrl = TextEditingController();
 
+    final colors = AppPalette.of(context);
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppColors.surface,
+      backgroundColor: colors.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -579,18 +586,18 @@ class _AddHabitButton extends StatelessWidget {
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppColors.border,
+                  color: colors.border,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
+            Text(
               'new habit',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.w600,
-                color: AppColors.text,
+                color: colors.text,
               ),
             ),
             const SizedBox(height: 20),
@@ -603,7 +610,7 @@ class _AddHabitButton extends StatelessWidget {
               height: 54,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.accent,
+                  backgroundColor: colors.accent,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -631,10 +638,12 @@ class _AddHabitButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = AppPalette.of(context);
+
     return GestureDetector(
       onTap: () => _showSheet(context),
       child: CustomPaint(
-        painter: _DashedRectPainter(color: AppColors.accent),
+        painter: _DashedRectPainter(color: colors.accent),
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -644,7 +653,7 @@ class _AddHabitButton extends StatelessWidget {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w500,
-              color: AppColors.accent,
+              color: colors.accent,
               letterSpacing: 0.2,
             ),
           ),
@@ -656,9 +665,9 @@ class _AddHabitButton extends StatelessWidget {
 
 class _DashedRectPainter extends CustomPainter {
   final Color color;
-  final double strokeWidth;
+  final double strokeWidth = 1.4;
 
-  _DashedRectPainter({required this.color, this.strokeWidth = 1.4});
+  _DashedRectPainter({required this.color});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -705,23 +714,23 @@ class _SheetField extends StatelessWidget {
     return TextField(
       controller: controller,
       autofocus: autofocus,
-      style: const TextStyle(color: AppColors.text, fontSize: 15),
+      style: TextStyle(color: AppPalette.of(context).text, fontSize: 15),
       decoration: InputDecoration(
         hintText: hint,
-        hintStyle: const TextStyle(color: AppColors.low),
+        hintStyle: TextStyle(color: AppPalette.of(context).low),
         filled: true,
-        fillColor: AppColors.inputFill,
+        fillColor: AppPalette.of(context).inputFill,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.border, width: 1),
+          borderSide: BorderSide(color: AppPalette.of(context).border, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: AppColors.border, width: 1),
+          borderSide: BorderSide(color: AppPalette.of(context).border, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: AppColors.accent, width: 1.5),
+          borderSide: BorderSide(color: AppPalette.of(context).accent, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
