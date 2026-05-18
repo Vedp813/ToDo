@@ -25,6 +25,7 @@ class BottomNav extends StatelessWidget {
             children: [
               NavItem(icon: Icons.home_rounded, label: 'home', selected: current == 0, onTap: () => onTap(0)),
               NavItem(icon: Icons.bar_chart_rounded, label: 'board', selected: current == 1, onTap: () => onTap(1)),
+              NavItem(icon: Icons.person_outline_rounded, label: 'profile', selected: current == 2, onTap: () => onTap(2)),
             ],
           ),
         ),

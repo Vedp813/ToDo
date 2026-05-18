@@ -2,13 +2,22 @@ import 'package:flutter/material.dart';
 
 // Theme controller (singleton) to toggle between light and dark mode.
 class ThemeController extends ChangeNotifier {
-  ThemeMode _mode = ThemeMode.dark;
+  ThemeMode _mode = ThemeMode.system;
 
   ThemeMode get mode => _mode;
-  bool get isDark => _mode == ThemeMode.dark;
+
+  // Returns whether the effective theme is dark taking system preference
+  // into account when `mode == ThemeMode.system`.
+  bool isDarkEffective() {
+    if (_mode == ThemeMode.dark) return true;
+    if (_mode == ThemeMode.light) return false;
+    final brightness = WidgetsBinding.instance.window.platformBrightness;
+    return brightness == Brightness.dark;
+  }
 
   void toggle() {
-    _mode = isDark ? ThemeMode.light : ThemeMode.dark;
+    // toggle between light and dark explicitly
+    _mode = (_mode == ThemeMode.dark) ? ThemeMode.light : ThemeMode.dark;
     notifyListeners();
   }
 
@@ -25,7 +34,11 @@ class ThemeController extends ChangeNotifier {
 class AppPalette extends ThemeExtension<AppPalette> {
   final Color background;
   final Color surface;
+  final Color card;
+  final Color cardBorder;
   final Color accent;
+  final Color success;
+  final Color successSoft;
   final Color text;
   final Color divider;
   final Color muted;
@@ -41,7 +54,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
   const AppPalette({
     required this.background,
     required this.surface,
+    required this.card,
+    required this.cardBorder,
     required this.accent,
+    required this.success,
+    required this.successSoft,
     required this.text,
     required this.divider,
     required this.muted,
@@ -61,7 +78,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
   AppPalette copyWith({
     Color? background,
     Color? surface,
+    Color? card,
+    Color? cardBorder,
     Color? accent,
+    Color? success,
+    Color? successSoft,
     Color? text,
     Color? divider,
     Color? muted,
@@ -77,7 +98,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
     return AppPalette(
       background: background ?? this.background,
       surface: surface ?? this.surface,
+      card: card ?? this.card,
+      cardBorder: cardBorder ?? this.cardBorder,
       accent: accent ?? this.accent,
+      success: success ?? this.success,
+      successSoft: successSoft ?? this.successSoft,
       text: text ?? this.text,
       divider: divider ?? this.divider,
       muted: muted ?? this.muted,
@@ -98,7 +123,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
     return AppPalette(
       background: Color.lerp(background, other.background, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
+      card: Color.lerp(card, other.card, t)!,
+      cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      successSoft: Color.lerp(successSoft, other.successSoft, t)!,
       text: Color.lerp(text, other.text, t)!,
       divider: Color.lerp(divider, other.divider, t)!,
       muted: Color.lerp(muted, other.muted, t)!,
@@ -118,7 +147,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
 const AppPalette darkPalette = AppPalette(
   background: Color(0xFF080810),
   surface: Color(0xFF13131F),
+  card: Color(0xFF13131F),
+  cardBorder: Color(0xFF25253A),
   accent: Color(0xFF7F77DD),
+  success: Color(0xFF34C759),
+  successSoft: Color(0xFF15271B),
   text: Color(0xFFF5F5F7),
   divider: Color(0xFF1E1E2E),
   muted: Color(0xFF666680),
@@ -136,7 +169,11 @@ const AppPalette darkPalette = AppPalette(
 const AppPalette lightPalette = AppPalette(
   background: Color(0xFFF6F6F9),
   surface: Color(0xFFFFFFFF),
+  card: Color(0xFFFFFFFF),
+  cardBorder: Color(0xFFE8E8EF),
   accent: Color(0xFF3B82F6),
+  success: Color(0xFF34C759),
+  successSoft: Color(0xFFF1FBF3),
   text: Color(0xFF0B1020),
   divider: Color(0xFFE6E6EA),
   muted: Color(0xFF9B9BA6),

@@ -1,0 +1,46 @@
+{
+  "project_info": {
+    "project_number": "645493511144",
+    "project_id": "todo-did",
+    "storage_bucket": "todo-did.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:645493511144:android:23d09a5a77e88453db8a5d",
+        "android_client_info": {
+          "package_name": "com.app.todo"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "645493511144-v99aatgsosk37ccme9541v4mobgkniea.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA-MtYTyMHxiuZBms0KSW3mQwJclZ-KRIQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "645493511144-v99aatgsosk37ccme9541v4mobgkniea.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "645493511144-l17aata7bqljg9nb8dc9mdkrhd81b1j4.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.app.todo"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

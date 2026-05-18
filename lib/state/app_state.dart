@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/todo_day_service.dart';
 
 class Habit {
   final String id;
@@ -25,6 +28,15 @@ class DayData {
 
 class AppState extends ChangeNotifier {
   final DateTime _today = DateTime.now();
+  final TodoDayService _todoDayService = TodoDayService();
+  Timer? _syncTimer;
+  bool _syncInFlight = false;
+  bool _syncPending = false;
+  final Map<String, String> _lastSyncedStateByDay = {};
+
+  int? _serverCurrentStreak;
+  int? _serverMaxStreak;
+  int? _serverPerfectDays;
 
   // Generate last 30 days + next 4 days for the scroll
   late final List<DateTime> _allDays;
@@ -139,9 +151,8 @@ class AppState extends ChangeNotifier {
 
   bool isEditable(DateTime day) {
     final todayKey = _key(_today);
-    final yesterdayKey = _key(_today.subtract(const Duration(days: 1)));
     final k = _key(day);
-    return k == todayKey || k == yesterdayKey;
+    return k == todayKey;
   }
 
   bool isToday(DateTime d) => _key(d) == _key(_today);
@@ -151,6 +162,46 @@ class AppState extends ChangeNotifier {
     _selectedIndex = index;
     notifyListeners();
     _saveToPrefs();
+    unawaited(loadDayFromApi(selectedDay));
+  }
+
+  Future<void> loadDayFromApi(DateTime day) async {
+    try {
+      final response = await _todoDayService.fetchTodoDay(day);
+      final key = _key(day);
+      final habits = <Habit>[];
+      final checked = <String>{};
+
+      for (var i = 0; i < response.todo.length; i++) {
+        habits.add(Habit(
+          id: 'todo_$i',
+          name: response.todo[i],
+          subtitle: 'to do',
+        ));
+      }
+
+      for (var i = 0; i < response.did.length; i++) {
+        final habitId = 'did_$i';
+        habits.add(Habit(
+          id: habitId,
+          name: response.did[i],
+          subtitle: 'done',
+        ));
+        checked.add(habitId);
+      }
+
+      _dayData[key] = DayData(
+        date: response.date,
+        habits: habits,
+        checked: checked,
+      );
+      _lastSyncedStateByDay[key] = _dayStateSignature(day);
+      notifyListeners();
+      _saveToPrefs();
+    } catch (e) {
+      // Keep the seeded/local day data when the network request fails.
+      debugPrint('Failed to load todo day for $day: $e');
+    }
   }
 
   void toggleHabit(String habitId) {
@@ -162,6 +213,7 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     _saveToPrefs();
+    _scheduleSyncSelectedDay();
   }
 
   void addHabit(String name, String subtitle) {
@@ -170,6 +222,42 @@ class AppState extends ChangeNotifier {
     data.habits.add(Habit(id: id, name: name, subtitle: subtitle));
     notifyListeners();
     _saveToPrefs();
+    _scheduleSyncSelectedDay();
+  }
+
+  void updateHabit(String habitId, String name, String subtitle) {
+    final data = selectedDayData;
+    for (final habit in data.habits) {
+      if (habit.id == habitId) {
+        if (habit.name == name && habit.subtitle == subtitle) {
+          return;
+        }
+        habit.name = name;
+        habit.subtitle = subtitle;
+        notifyListeners();
+        _saveToPrefs();
+        _scheduleSyncSelectedDay();
+        return;
+      }
+    }
+  }
+
+  String _dayStateSignature(DateTime day) {
+    final key = _key(day);
+    final data = _dayData[key];
+    if (data == null) return '{"todo":[],"did":[]}';
+
+    final todo = <String>[];
+    final did = <String>[];
+    for (final habit in data.habits) {
+      if (data.checked.contains(habit.id)) {
+        did.add(habit.name);
+      } else {
+        todo.add(habit.name);
+      }
+    }
+
+    return jsonEncode({'todo': todo, 'did': did});
   }
 
   void removeHabit(String habitId) {
@@ -178,6 +266,7 @@ class AppState extends ChangeNotifier {
     data.checked.remove(habitId);
     notifyListeners();
     _saveToPrefs();
+    _scheduleSyncSelectedDay();
   }
 
   /// Insert a habit at a given index for the selected day (public helper).
@@ -187,10 +276,12 @@ class AppState extends ChangeNotifier {
     data.habits.insert(index, habit);
     notifyListeners();
     _saveToPrefs();
+    _scheduleSyncSelectedDay();
   }
 
   // Streak = consecutive days where at least 1 task was done up to today
   int get currentStreak {
+    if (_serverCurrentStreak != null) return _serverCurrentStreak!;
     int streak = 0;
     for (int i = 29; i >= 0; i--) {
       final data = _dayData[_key(_allDays[i])];
@@ -204,6 +295,7 @@ class AppState extends ChangeNotifier {
   }
 
   int get bestStreak {
+    if (_serverMaxStreak != null) return _serverMaxStreak!;
     int best = 0, cur = 0;
     for (int i = 0; i <= 29; i++) {
       final data = _dayData[_key(_allDays[i])];
@@ -218,6 +310,65 @@ class AppState extends ChangeNotifier {
   }
 
   int get perfectDays {
+    if (_serverPerfectDays != null) return _serverPerfectDays!;
     return _dayData.values.where((d) => d.isPerfect).length;
+  }
+
+  Future<void> _syncSelectedDayToServer() async {
+    _syncTimer?.cancel();
+    _syncTimer = null;
+    if (_syncInFlight) {
+      _syncPending = true;
+      return;
+    }
+    _syncInFlight = true;
+
+    final data = selectedDayData;
+    final todo = <String>[];
+    final did = <String>[];
+
+    for (final habit in data.habits) {
+      if (data.checked.contains(habit.id)) {
+        did.add(habit.name);
+      } else {
+        todo.add(habit.name);
+      }
+    }
+
+    final dayKey = _key(selectedDay);
+    final signature = jsonEncode({'todo': todo, 'did': did});
+    final lastSynced = _lastSyncedStateByDay[dayKey];
+    if (lastSynced == signature) {
+      _syncInFlight = false;
+      return;
+    }
+
+    try {
+      final response = await _todoDayService.updateTodoState(
+        date: selectedDay,
+        todo: todo,
+        did: did,
+      );
+      _lastSyncedStateByDay[dayKey] = signature;
+      _serverCurrentStreak = response.currentStreak;
+      _serverMaxStreak = response.maxStreak;
+      _serverPerfectDays = response.perfectDays;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Failed to sync todo state for ${selectedDay.toIso8601String()}: $e');
+    } finally {
+      _syncInFlight = false;
+      if (_syncPending) {
+        _syncPending = false;
+        _scheduleSyncSelectedDay();
+      }
+    }
+  }
+
+  void _scheduleSyncSelectedDay({Duration delay = const Duration(milliseconds: 450)}) {
+    _syncTimer?.cancel();
+    _syncTimer = Timer(delay, () {
+      unawaited(_syncSelectedDayToServer());
+    });
   }
 }

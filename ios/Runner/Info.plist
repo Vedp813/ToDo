@@ -24,6 +24,17 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.645493511144-l17aata7bqljg9nb8dc9mdkrhd81b1j4</string>
+			</array>
+		</dict>
+	</array>
+	<key>GIDClientID</key>
+	<string>645493511144-l17aata7bqljg9nb8dc9mdkrhd81b1j4.apps.googleusercontent.com</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

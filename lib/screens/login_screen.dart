@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/login_service.dart';
 import '../theme.dart';
 import 'home_screen.dart';
 
@@ -11,20 +15,38 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final GoogleSignIn _googleSignIn = GoogleSignIn(scopes: ['email']);
   bool _loading = false;
 
   Future<void> _handleSignIn() async {
     setState(() => _loading = true);
     try {
-      final account = await _googleSignIn.signIn();
-      if (account != null) {
-        // Successfully signed in. Navigate to HomeScreen.
-        if (!mounted) return;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
-      }
+
+      final account = await GoogleSignIn.instance.authenticate(scopeHint: ['email']);
+      final googleAuth = account.authentication;
+
+      final credential = GoogleAuthProvider.credential(
+        idToken: googleAuth.idToken,
+      );
+
+      final userCredential = await FirebaseAuth.instance.signInWithCredential(credential);
+      final firebaseUser = userCredential.user;
+      if (firebaseUser == null) throw Exception('Firebase sign-in failed');
+
+      final idToken = await firebaseUser.getIdToken();
+      if (idToken == null || idToken.isEmpty) throw Exception('Failed to obtain Firebase ID token');
+
+      final backendProfile = await ApiService.loginWithFirebaseToken(idToken);
+
+      // Persist bearer token so other screens can access / copy it.
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('bearer_token', idToken);
+      await prefs.setString('auth_profile', jsonEncode(backendProfile.toJson()));
+
+      // Successfully signed in and backend accepted token. Navigate to Home.
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const HomeScreen()),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
