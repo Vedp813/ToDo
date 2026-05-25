@@ -70,13 +70,17 @@ class _BoardScreenState extends State<BoardScreen> {
             children: [
               Builder(
                 builder: (context) {
-                  final titles = ['Current Streak', 'Max Streak', 'Perfect Days'];
+                  final titles = [
+                    'Current Streak',
+                    'Max Streak',
+                    'Perfect Days',
+                  ];
                   return Padding(
                     padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
                     child: Text(
                       titles[_pageIndex],
                       style: TextStyle(
-                        fontSize: 20,
+                        fontSize: AppTextSize.s20,
                         fontWeight: FontWeight.w700,
                         color: Colors.black,
                         letterSpacing: -0.4,
@@ -112,37 +116,57 @@ class _BoardScreenState extends State<BoardScreen> {
                 ),
               ),
               // Show user's rank when not in the visible 1-10 range
-              Builder(builder: (context) {
-                final currentSection = _pageIndex == 0
-                    ? leaderboard.currentStreak
-                    : _pageIndex == 1
-                        ? leaderboard.maxStreak
-                        : leaderboard.perfectDays;
-                final myRank = currentSection.myRank;
-                // Show bottom rank only when myRank exists and is > 10
-                if (myRank > 10) {
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: colors.accent.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.accent.withOpacity(0.22)),
+              Builder(
+                builder: (context) {
+                  final currentSection = _pageIndex == 0
+                      ? leaderboard.currentStreak
+                      : _pageIndex == 1
+                      ? leaderboard.maxStreak
+                      : leaderboard.perfectDays;
+                  final myRank = currentSection.myRank;
+                  // Show bottom rank only when myRank exists and is > 10
+                  if (myRank > 10) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.accent.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: colors.accent.withOpacity(0.22),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              'Your rank',
+                              style: TextStyle(
+                                fontSize: AppTextSize.s12,
+                                color: colors.inactive,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '#$myRank',
+                              style: TextStyle(
+                                fontSize: AppTextSize.s15,
+                                fontWeight: FontWeight.w700,
+                                color: colors.accent,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text('Your rank', style: TextStyle(fontSize: 12, color: colors.inactive)),
-                          const SizedBox(width: 10),
-                          Text('#$myRank', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: colors.accent)),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-                return const SizedBox.shrink();
-              }),
+                    );
+                  }
+                  return const SizedBox.shrink();
+                },
+              ),
               // Bottom pager (three dots - smaller)
               Padding(
                 padding: const EdgeInsets.fromLTRB(0, 6, 0, 12),
@@ -154,13 +178,19 @@ class _BoardScreenState extends State<BoardScreen> {
                       children: List.generate(3, (i) {
                         final selected = i == _pageIndex;
                         return GestureDetector(
-                          onTap: () => _pageController.animateToPage(i, duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
+                          onTap: () => _pageController.animateToPage(
+                            i,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeOut,
+                          ),
                           child: Container(
                             margin: const EdgeInsets.symmetric(horizontal: 6),
                             width: selected ? 8 : 5,
                             height: selected ? 8 : 5,
                             decoration: BoxDecoration(
-                              color: selected ? colors.accent : colors.inactive.withOpacity(0.3),
+                              color: selected
+                                  ? colors.accent
+                                  : colors.inactive.withOpacity(0.3),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -211,13 +241,13 @@ class _LeaderboardTabPage extends StatelessWidget {
                     flex: 1,
                     child: Padding(
                       padding: const EdgeInsets.only(right: 8.0),
-                          child: _PodiumChip(
-                            rank: 2,
-                            entry: podium[1],
-                            scoreLabel: scoreLabel,
-                            height: 90,
-                            highlighted: myRank == 2,
-                          ),
+                      child: _PodiumChip(
+                        rank: 2,
+                        entry: podium[1],
+                        scoreLabel: scoreLabel,
+                        height: 90,
+                        highlighted: myRank == 2,
+                      ),
                     ),
                   ),
                 ],
@@ -274,7 +304,10 @@ class _LeaderboardTabPage extends StatelessWidget {
                   ),
                   child: Text(
                     'No additional users yet.',
-                    style: TextStyle(fontSize: 12, color: colors.inactive),
+                    style: TextStyle(
+                      fontSize: AppTextSize.s12,
+                      color: colors.inactive,
+                    ),
                   ),
                 ),
               ],
@@ -311,23 +344,32 @@ class _PodiumChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlighted ? colors.accent.withOpacity(0.12) : colors.inputFill,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: highlighted ? colors.accent.withOpacity(0.28) : colors.border),
+        border: Border.all(
+          color: highlighted ? colors.accent.withOpacity(0.28) : colors.border,
+        ),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Text(medals[rank] ?? '', style: TextStyle(fontSize: 18)),
+          Text(medals[rank] ?? '', style: TextStyle(fontSize: AppTextSize.s18)),
           const SizedBox(height: 4),
           Text(
             '${entry.score}',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: highlighted ? colors.accent : colors.text),
+            style: TextStyle(
+              fontSize: AppTextSize.s20,
+              fontWeight: FontWeight.w700,
+              color: highlighted ? colors.accent : colors.text,
+            ),
           ),
           const SizedBox(height: 4),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6.0),
             child: Text(
               entry.name,
-              style: TextStyle(fontSize: 12, color: colors.inactive),
+              style: TextStyle(
+                fontSize: AppTextSize.s12,
+                color: colors.inactive,
+              ),
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
             ),
@@ -366,7 +408,9 @@ class _LeaderboardRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlighted ? colors.accent.withOpacity(0.08) : colors.inputFill,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: highlighted ? colors.accent.withOpacity(0.22) : colors.border),
+        border: Border.all(
+          color: highlighted ? colors.accent.withOpacity(0.22) : colors.border,
+        ),
       ),
       child: Row(
         children: [
@@ -375,7 +419,11 @@ class _LeaderboardRow extends StatelessWidget {
             child: Text(
               '$rank',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: highlighted ? colors.accent : rankColor, fontWeight: FontWeight.w500),
+              style: TextStyle(
+                fontSize: AppTextSize.s13,
+                color: highlighted ? colors.accent : rankColor,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -389,7 +437,11 @@ class _LeaderboardRow extends StatelessWidget {
             alignment: Alignment.center,
             child: Text(
               _initials(entry.name),
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: colors.text),
+              style: TextStyle(
+                fontSize: AppTextSize.s11,
+                fontWeight: FontWeight.w500,
+                color: colors.text,
+              ),
             ),
           ),
           const SizedBox(width: 12),
@@ -399,9 +451,11 @@ class _LeaderboardRow extends StatelessWidget {
               children: [
                 Text(
                   entry.name,
-                  style: TextStyle(fontSize: 13, color: highlighted ? colors.accent : colors.text),
+                  style: TextStyle(
+                    fontSize: AppTextSize.s13,
+                    color: highlighted ? colors.accent : colors.text,
+                  ),
                 ),
-             
               ],
             ),
           ),
@@ -411,12 +465,11 @@ class _LeaderboardRow extends StatelessWidget {
               Text(
                 '${entry.score}',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: AppTextSize.s14,
                   fontWeight: FontWeight.w500,
                   color: highlighted ? colors.accent : colors.accent,
                 ),
               ),
-         
             ],
           ),
         ],
@@ -425,7 +478,11 @@ class _LeaderboardRow extends StatelessWidget {
   }
 
   String _initials(String name) {
-    final parts = name.trim().split(RegExp(r'\s+')).where((part) => part.isNotEmpty).toList();
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
     if (parts.isEmpty) return '?';
     if (parts.length == 1) {
       final word = parts.first;
@@ -454,19 +511,20 @@ class _LeaderboardErrorView extends StatelessWidget {
           children: [
             Text(
               'Could not load leaderboard',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: colors.text),
+              style: TextStyle(
+                fontSize: AppTextSize.s16,
+                fontWeight: FontWeight.w700,
+                color: colors.text,
+              ),
             ),
             const SizedBox(height: 8),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: colors.muted),
+              style: TextStyle(fontSize: AppTextSize.s12, color: colors.muted),
             ),
             const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: onRetry,
-              child: const Text('Retry'),
-            ),
+            ElevatedButton(onPressed: onRetry, child: const Text('Retry')),
           ],
         ),
       ),

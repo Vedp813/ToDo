@@ -29,6 +29,7 @@ class DayData {
 class AppState extends ChangeNotifier {
   final DateTime _today = DateTime.now();
   final TodoDayService _todoDayService = TodoDayService();
+  static const Duration _syncDebounce = Duration(minutes: 5);
   Timer? _syncTimer;
   bool _syncInFlight = false;
   bool _syncPending = false;
@@ -365,7 +366,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void _scheduleSyncSelectedDay({Duration delay = const Duration(milliseconds: 450)}) {
+  void _scheduleSyncSelectedDay({Duration delay = _syncDebounce}) {
     _syncTimer?.cancel();
     _syncTimer = Timer(delay, () {
       unawaited(_syncSelectedDayToServer());

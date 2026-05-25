@@ -23,9 +23,24 @@ class BottomNav extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              NavItem(icon: Icons.home_rounded, label: 'home', selected: current == 0, onTap: () => onTap(0)),
-              NavItem(icon: Icons.bar_chart_rounded, label: 'board', selected: current == 1, onTap: () => onTap(1)),
-              NavItem(icon: Icons.person_outline_rounded, label: 'profile', selected: current == 2, onTap: () => onTap(2)),
+              NavItem(
+                icon: Icons.home_rounded,
+                label: 'home',
+                selected: current == 0,
+                onTap: () => onTap(0),
+              ),
+              NavItem(
+                icon: Icons.bar_chart_rounded,
+                label: 'board',
+                selected: current == 1,
+                onTap: () => onTap(1),
+              ),
+              NavItem(
+                icon: Icons.person_outline_rounded,
+                label: 'profile',
+                selected: current == 2,
+                onTap: () => onTap(2),
+              ),
             ],
           ),
         ),
@@ -40,7 +55,13 @@ class NavItem extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const NavItem({required this.icon, required this.label, required this.selected, required this.onTap, super.key});
+  const NavItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -56,7 +77,14 @@ class NavItem extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 24),
             const SizedBox(height: 4),
-            Text(label, style: TextStyle(fontSize: 10, color: color, letterSpacing: 0.3)),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: AppTextSize.s10,
+                color: color,
+                letterSpacing: 0.3,
+              ),
+            ),
           ],
         ),
       ),

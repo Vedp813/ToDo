@@ -14,8 +14,10 @@ class AppHeader extends StatelessWidget {
     String first = 'Guest';
     if (user != null) {
       final name = user.displayName ?? '';
-      if (name.isNotEmpty) first = name.split(' ').first;
-      else if ((user.email ?? '').isNotEmpty) first = (user.email ?? '').split('@').first;
+      if (name.isNotEmpty)
+        first = name.split(' ').first;
+      else if ((user.email ?? '').isNotEmpty)
+        first = (user.email ?? '').split('@').first;
     }
 
     return FutureBuilder<String?>(
@@ -38,13 +40,17 @@ class AppHeader extends StatelessWidget {
         }
 
         return Padding(
-          padding: const EdgeInsets.fromLTRB(24, 10, 24, 4),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
           child: Row(
             children: [
               Expanded(
                 child: Text(
                   'Hi $first !!!',
-                  style: TextStyle(color: colors.text, fontWeight: FontWeight.w700, fontSize: 16),
+                  style: TextStyle(
+                    color: colors.text,
+                    fontWeight: FontWeight.w700,
+                    fontSize: AppTextSize.s22,
+                  ),
                 ),
               ),
             ],

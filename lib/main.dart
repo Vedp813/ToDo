@@ -39,10 +39,14 @@ class _DisciplineAppState extends State<DisciplineApp> {
 
   void _onThemeChange() {
     // Update status bar icons to match theme
-    SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: _ctl.isDarkEffective() ? Brightness.light : Brightness.dark,
-    ));
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: _ctl.isDarkEffective()
+            ? Brightness.light
+            : Brightness.dark,
+      ),
+    );
     setState(() {});
   }
 
@@ -72,13 +76,19 @@ class _DisciplineAppState extends State<DisciplineApp> {
                   children: [
                     const Text(
                       'Firebase initialization failed.',
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: AppTextSize.s18,
+                        fontWeight: FontWeight.bold,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 12),
                     Expanded(
                       child: SingleChildScrollView(
-                        child: Text(widget.firebaseInitError ?? '', style: const TextStyle(fontSize: 12)),
+                        child: Text(
+                          widget.firebaseInitError ?? '',
+                          style: const TextStyle(fontSize: AppTextSize.s12),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 20),

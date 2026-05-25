@@ -30,6 +30,22 @@ class ThemeController extends ChangeNotifier {
   ThemeController._();
 }
 
+class AppTextSize {
+  static const double s10 = 10;
+  static const double s11 = 11;
+  static const double s12 = 12;
+  static const double s13 = 13;
+  static const double s14 = 14;
+  static const double s15 = 15;
+  static const double s16 = 16;
+  static const double s18 = 18;
+  static const double s20 = 20;
+  static const double s22 = 22;
+  static const double s30 = 30;
+  static const double s36 = 36;
+  static const double s42 = 42;
+}
+
 // Theme extension carrying the palette used across the app.
 class AppPalette extends ThemeExtension<AppPalette> {
   final Color background;
@@ -72,7 +88,8 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.danger,
   });
 
-  static AppPalette of(BuildContext context) => Theme.of(context).extension<AppPalette>()!;
+  static AppPalette of(BuildContext context) =>
+      Theme.of(context).extension<AppPalette>()!;
 
   @override
   AppPalette copyWith({
@@ -196,8 +213,14 @@ class AppTheme {
       background: darkPalette.background,
     ),
     textTheme: const TextTheme(
-      headlineLarge: TextStyle(fontSize: 36, fontWeight: FontWeight.bold),
-      titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      headlineLarge: TextStyle(
+        fontSize: AppTextSize.s36,
+        fontWeight: FontWeight.bold,
+      ),
+      titleLarge: TextStyle(
+        fontSize: AppTextSize.s22,
+        fontWeight: FontWeight.bold,
+      ),
     ),
     extensions: <ThemeExtension<dynamic>>[darkPalette],
   );
@@ -210,8 +233,14 @@ class AppTheme {
       background: lightPalette.background,
     ),
     textTheme: const TextTheme(
-      headlineLarge: TextStyle(fontSize: 36, fontWeight: FontWeight.bold),
-      titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      headlineLarge: TextStyle(
+        fontSize: AppTextSize.s36,
+        fontWeight: FontWeight.bold,
+      ),
+      titleLarge: TextStyle(
+        fontSize: AppTextSize.s22,
+        fontWeight: FontWeight.bold,
+      ),
     ),
     extensions: <ThemeExtension<dynamic>>[lightPalette],
   );
