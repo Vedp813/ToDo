@@ -77,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen> {
             children: [
               const SizedBox(height: 24),
               Text(
-                'discipline',
+                'To-Done',
                 style: TextStyle(
                   fontSize: AppTextSize.s42,
                   fontWeight: FontWeight.w700,
