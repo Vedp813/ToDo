@@ -75,40 +75,19 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const SizedBox(height: 24),
-              Text(
-                'To-Done',
-                style: TextStyle(
-                  fontSize: AppTextSize.s42,
-                  fontWeight: FontWeight.w700,
-                  color: colors.text,
-                ),
-              ),
-              const SizedBox(height: 8),
+                  Image.asset(
+                    'assets/gif_logo.gif',
+                    width: 240,
+                    fit: BoxFit.contain,
+                    gaplessPlayback: true,
+                  ),
               Text(
                 'Track habits. Build consistency.',
                 style: TextStyle(color: colors.muted),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 56),
+              const SizedBox(height: 30),
 
-              // Illustration / placeholder
-              Container(
-                width: 180,
-                height: 140,
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Icons.hourglass_empty,
-                  size: 72,
-                  color: colors.muted,
-                ),
-              ),
-
-              const SizedBox(height: 48),
 
               SizedBox(
                 width: double.infinity,
