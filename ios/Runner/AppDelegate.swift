@@ -1,5 +1,6 @@
 import Flutter
 import UIKit
+import UserNotifications
 import FirebaseCore
 import GoogleSignIn
 
@@ -11,6 +12,9 @@ import GoogleSignIn
   ) -> Bool {
     // Initialize Firebase (requires GoogleService-Info.plist in Runner/ and Firebase pods installed)
     FirebaseApp.configure()
+
+    // Allow local reminder notifications to display banners even while the app is open
+    UNUserNotificationCenter.current().delegate = self
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

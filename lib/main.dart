@@ -1,11 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'theme.dart';
-import 'screens/splash_screen.dart';
+
+import 'screens/main_shell.dart';
+import 'screens/onboarding_screen.dart';
+import 'services/home_widget_service.dart';
+import 'services/notification_service.dart';
+import 'state/habit_store.dart';
+import 'theme/app_theme.dart';
+import 'widgets/ambient_canvas.dart';
+import 'widgets/to_done_wordmark.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
+  await NotificationService.instance.init();
+  await HomeWidgetService.instance.init();
   runApp(const DisciplineApp());
 }
 
@@ -16,43 +24,86 @@ class DisciplineApp extends StatefulWidget {
   State<DisciplineApp> createState() => _DisciplineAppState();
 }
 
-class _DisciplineAppState extends State<DisciplineApp> {
-  final ThemeController _ctl = ThemeController.instance;
+class _DisciplineAppState extends State<DisciplineApp>
+    with WidgetsBindingObserver {
+  late final HabitStore _store;
 
   @override
   void initState() {
     super.initState();
-    _ctl.addListener(_onThemeChange);
+    WidgetsBinding.instance.addObserver(this);
+    _store = HabitStore();
   }
 
-  void _onThemeChange() {
-    // Update status bar icons to match theme
-    SystemChrome.setSystemUIOverlayStyle(
-      SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: _ctl.isDarkEffective()
-            ? Brightness.light
-            : Brightness.dark,
-      ),
-    );
-    setState(() {});
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _store.syncFromHomeWidget();
+      _store.refreshReminders();
+    }
   }
 
   @override
   void dispose() {
-    _ctl.removeListener(_onThemeChange);
+    WidgetsBinding.instance.removeObserver(this);
+    _store.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Discipline',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: _ctl.mode,
-      home: const SplashScreen(),
+    return HabitStoreScope(
+      store: _store,
+      child: AnimatedBuilder(
+        animation: _store,
+        builder: (context, _) {
+          final darkPreset = _store.themePreset.isLight
+              ? (_store.pureBlackOled
+                  ? TodoThemePreset.pureOled
+                  : TodoThemePreset.midnightEmber)
+              : _store.themePreset;
+          final activeDarkTheme = AppTheme.forPreset(darkPreset);
+          final isLightActive = _store.themeMode == ThemeMode.light;
+
+          SystemChrome.setSystemUIOverlayStyle(
+            SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness:
+                  isLightActive ? Brightness.dark : Brightness.light,
+              statusBarBrightness:
+                  isLightActive ? Brightness.light : Brightness.dark,
+            ),
+          );
+
+          return MaterialApp(
+            title: 'To-Done',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.lightTheme,
+            darkTheme: activeDarkTheme,
+            themeMode: _store.themeMode,
+            home: !_store.isInitialized
+                ? const _BootSplash()
+                : (_store.hasCompletedOnboarding
+                    ? const MainShell()
+                    : const OnboardingScreen()),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BootSplash extends StatelessWidget {
+  const _BootSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Scaffold(
+      body: AmbientCanvas(
+        child: Center(
+          child: ToDoneWordmark(fontSize: 28),
+        ),
+      ),
     );
   }
 }

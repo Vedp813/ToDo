@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties (gitignored) once you generate your Play Store upload keystore.
+# See PLAYSTORE_CICD_SETUP.md for the exact keytool & GitHub Secrets commands.
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=upload
+storeFile=upload-keystore.jks

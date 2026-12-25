@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_label">Habit Grid (Single Habit)</string>
+    <string name="widget_description">Pin any habit\'s tile heatmap and 1-tap check-in button to your Home Screen.</string>
+    <string name="multi_widget_label">Habit List (Multi-Habit)</string>
+    <string name="multi_widget_description">View and check off multiple daily habits with 7-day mini grids right on your Home Screen.</string>
+</resources>

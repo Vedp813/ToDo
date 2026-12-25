@@ -1,6 +1,2 @@
-import 'dart:convert';
-import 'package:http/http.dart' as http;
-
-const String apiBaseUrl = 'https://todo-production-87ee.up.railway.app/api/v1';
-
-
+/// Production backend API URL hosted on Render + Neon PostgreSQL.
+const String defaultApiBaseUrl = 'https://todo-backend-mt7n.onrender.com/api/v1';
