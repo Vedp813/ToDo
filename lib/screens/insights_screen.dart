@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -45,10 +46,10 @@ class InsightsScreen extends StatelessWidget {
         bottom: false,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+            constraints: const BoxConstraints(maxWidth: 680),
             child: ListView(
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 136),
               children: [
                 Text(
                   'Insights',
@@ -102,86 +103,102 @@ class InsightsScreen extends StatelessWidget {
                 _CardSection(
                   title: 'Combined Activity Grid',
                   subtitle: 'Daily intensity across all active habits',
-                  child: CombinedActivityHeatmap(
-                    habits: habits,
-                    weeks: 20,
-                    weekStartDay: store.weekStartDay,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final dynWeeks = constraints.maxWidth.isFinite
+                          ? math.max(
+                              20,
+                              ((constraints.maxWidth + 3.5) / 16.0).floor(),
+                            )
+                          : 20;
+                      return CombinedActivityHeatmap(
+                        habits: habits,
+                        weeks: dynWeeks,
+                        weekStartDay: store.weekStartDay,
+                      );
+                    },
                   ),
                 ),
 
                 const SizedBox(height: 16),
 
-                // Last 7 Days Bar Chart
+                // Last 7 Days Bar Chart (count labels sit directly 4px above each bar — zero void!)
                 _CardSection(
                   title: 'Last 7 Days',
                   subtitle: 'Habits completed each day',
                   child: SizedBox(
-                    height: 130,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: last7.map((item) {
+                    height: 136,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final maxBarH =
+                            (constraints.maxHeight - 48.0).clamp(24.0, 110.0);
                         final total = habits.isEmpty ? 1 : habits.length;
-                        final frac = (item.done / total).clamp(0.0, 1.0);
-                        final isToday = item.date == today;
-                        return Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                Text(
-                                  '${item.done}',
-                                  style: TextStyle(
-                                    color: item.done > 0
-                                        ? palette.textPrimary
-                                        : palette.textMuted,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Expanded(
-                                  child: Align(
-                                    alignment: Alignment.bottomCenter,
-                                    child: FractionallySizedBox(
-                                      heightFactor: frac < 0.08 ? 0.08 : frac,
-                                      widthFactor: 0.68,
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          color: item.done == 0
-                                              ? palette.tileEmpty
-                                              : isToday
-                                                  ? palette.accent
-                                                  : palette.accent.withValues(
-                                                      alpha: 0.65,
-                                                    ),
-                                          borderRadius:
-                                              BorderRadius.circular(8),
-                                        ),
+
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: last7.map((item) {
+                            final frac = (item.done / total).clamp(0.0, 1.0);
+                            final barH = item.done == 0
+                                ? 8.0
+                                : math.max(14.0, maxBarH * frac);
+                            final isToday = item.date == today;
+                            return Expanded(
+                              child: Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 4),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      '${item.done}',
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        color: item.done > 0
+                                            ? palette.textPrimary
+                                            : palette.textMuted,
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
                                       ),
                                     ),
-                                  ),
+                                    const SizedBox(height: 4),
+                                    AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 240),
+                                      height: barH,
+                                      width: 24,
+                                      decoration: BoxDecoration(
+                                        color: item.done == 0
+                                            ? palette.tileEmpty
+                                            : isToday
+                                                ? palette.accent
+                                                : palette.accent
+                                                    .withValues(alpha: 0.68),
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      DateFormat('E')
+                                          .format(item.date)
+                                          .substring(0, 2),
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                        color: isToday
+                                            ? palette.accent
+                                            : palette.textMuted,
+                                        fontSize: 11,
+                                        fontWeight: isToday
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  DateFormat('E')
-                                      .format(item.date)
-                                      .substring(0, 2),
-                                  style: TextStyle(
-                                    color: isToday
-                                        ? palette.accent
-                                        : palette.textMuted,
-                                    fontSize: 11,
-                                    fontWeight: isToday
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                              ),
+                            );
+                          }).toList(),
                         );
-                      }).toList(),
+                      },
                     ),
                   ),
                 ),
@@ -221,8 +238,7 @@ class InsightsScreen extends StatelessWidget {
                                         width: 36,
                                         height: 36,
                                         decoration: BoxDecoration(
-                                          color:
-                                              h.color.withValues(alpha: 0.18),
+                                          color: h.color.withValues(alpha: 0.18),
                                           borderRadius:
                                               BorderRadius.circular(10),
                                         ),
@@ -241,6 +257,8 @@ class InsightsScreen extends StatelessWidget {
                                           children: [
                                             Text(
                                               h.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 color: palette.textPrimary,
                                                 fontSize: 14,
@@ -248,7 +266,11 @@ class InsightsScreen extends StatelessWidget {
                                               ),
                                             ),
                                             Text(
-                                              '$rate% in 30d · Best ${h.bestStreak(now: today)}d',
+                                              h.isQuit
+                                                  ? '${h.formattedCleanTimer()} · Best ${h.bestStreak(now: today)}d'
+                                                  : '$rate% in 30d · Best ${h.bestStreak(now: today)}d',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 color: palette.textMuted,
                                                 fontSize: 11.5,
@@ -263,8 +285,7 @@ class InsightsScreen extends StatelessWidget {
                                           vertical: 5,
                                         ),
                                         decoration: BoxDecoration(
-                                          color:
-                                              h.color.withValues(alpha: 0.16),
+                                          color: h.color.withValues(alpha: 0.16),
                                           borderRadius:
                                               BorderRadius.circular(20),
                                         ),
@@ -335,17 +356,21 @@ class _StatTile extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 20),
             const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
             ),
             Text(
               label,
-              maxLines: 1,
+              maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: palette.textMuted, fontSize: 11),
             ),

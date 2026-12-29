@@ -10,6 +10,7 @@ import '../widgets/habit_heatmap_grid.dart';
 import '../widgets/habit_icon.dart';
 import '../widgets/quick_log_sheet.dart';
 import '../widgets/share_milestone_sheet.dart';
+import '../widgets/urge_rescue_sheet.dart';
 import 'habit_editor_sheet.dart';
 
 Future<void> showHabitDetailSheet(BuildContext context, String habitId) {
@@ -148,9 +149,11 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
                               ),
                             ),
                             Text(
-                              habit.description.isNotEmpty
-                                  ? habit.description
-                                  : habit.formattedGoalSummary(),
+                              habit.isQuit
+                                  ? '${habit.formattedCleanTimer()} · ${habit.description.isNotEmpty ? habit.description : "Abstinence"}'
+                                  : (habit.description.isNotEmpty
+                                      ? habit.description
+                                      : habit.formattedGoalSummary()),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
@@ -171,23 +174,47 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
                       PopupMenuButton<String>(
                         iconColor: palette.textSecondary,
                         onSelected: (action) async {
-                          if (action == 'archive') {
+                          if (action == 'pause') {
+                            final paused = habit.isPausedOn(DateTime.now());
+                            await store.setHabitRestMode(
+                              habit.id,
+                              days: paused ? 0 : 3,
+                            );
+                          } else if (action == 'archive') {
                             await store.toggleArchive(habit.id);
                             if (context.mounted) Navigator.of(context).pop();
                           } else if (action == 'delete') {
                             await _confirmDelete(habit);
                           }
                         },
-                        itemBuilder: (_) => [
-                          PopupMenuItem(
-                            value: 'archive',
-                            child: Text(habit.isArchived ? 'Unarchive Habit' : 'Archive Habit'),
-                          ),
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Delete Habit', style: TextStyle(color: Colors.redAccent)),
-                          ),
-                        ],
+                        itemBuilder: (_) {
+                          final paused = habit.isPausedOn(DateTime.now());
+                          return [
+                            PopupMenuItem(
+                              value: 'pause',
+                              child: Text(
+                                paused
+                                    ? 'Resume Habit'
+                                    : 'Pause 3 Days (Rest Mode)',
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: 'archive',
+                              child: Text(
+                                habit.isArchived
+                                    ? 'Unarchive Habit'
+                                    : 'Archive Habit',
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Text(
+                                'Delete Habit',
+                                style: TextStyle(color: Colors.redAccent),
+                              ),
+                            ),
+                          ];
+                        },
                       ),
                     ],
                   ),
@@ -229,7 +256,109 @@ class _HabitDetailSheetState extends State<_HabitDetailSheet> {
                     ],
                   ),
 
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 12),
+
+                  // Compassionate Shields / Rest Mode OR Quit Urge-Rescue Strip
+                  if (habit.isQuit)
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              side: BorderSide(color: accent.withValues(alpha: 0.55)),
+                              minimumSize: const Size(48, 46),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: () => showUrgeRescueSheet(context, habit),
+                            icon: Icon(Icons.bolt_rounded, color: accent, size: 18),
+                            label: Text(
+                              '60s Urge Rescue',
+                              style: TextStyle(
+                                color: accent,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: accent,
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size(48, 46),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: () => showQuickLogSheet(
+                              context: context,
+                              habit: habit,
+                              date: DateTime.now(),
+                            ),
+                            icon: const Icon(Icons.shield_outlined, size: 18),
+                            label: const Text(
+                              'Log Clean / Slip',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.card,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: palette.border),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.shield_rounded,
+                            size: 18,
+                            color: Color(0xFF38BDF8),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${habit.streakShields}/3 Streak Shields · +1 every 7d',
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              final paused = habit.isPausedOn(DateTime.now());
+                              store.setHabitRestMode(
+                                habit.id,
+                                days: paused ? 0 : 3,
+                              );
+                            },
+                            child: Text(
+                              habit.isPausedOn(DateTime.now())
+                                  ? 'Resume'
+                                  : 'Rest 3d',
+                              style: TextStyle(
+                                color: accent,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                  const SizedBox(height: 16),
 
                   // Interactive Full-Year Grid
                   _DetailCard(
@@ -541,8 +670,12 @@ class _MonthlyCalendarEditor extends StatelessWidget {
             Color bg;
             if (isFuture) {
               bg = palette.tileEmpty.withValues(alpha: 0.3);
-            } else if (progress < 0) {
-              bg = palette.danger.withValues(alpha: 0.25);
+            } else if (habit.isShieldedOn(d)) {
+              bg = const Color(0xFF38BDF8).withValues(alpha: 0.32);
+            } else if (habit.isPausedOn(d) && progress <= 0) {
+              bg = palette.textMuted.withValues(alpha: 0.18);
+            } else if (progress <= -0.9) {
+              bg = palette.danger.withValues(alpha: 0.28);
             } else if (progress >= 1.0) {
               bg = accent;
             } else if (progress > 0) {

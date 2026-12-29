@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,8 +7,10 @@ import '../theme/app_theme.dart';
 import 'habit_heatmap_grid.dart';
 import 'habit_icon.dart';
 
-/// Calm, spacious HabitKit + Gita-inspired habit card with an unmistakable
-/// 1-tap check-in button and chunky, jewel-like rounded contribution tiles.
+/// Spacious HabitKit-inspired habit card with:
+/// - Semantic >=48x48dp 1-tap check-in button
+/// - Dedicated Quit-Habit Live Elapsed Clean Timer (`14d 06h 22m clean`) + `⚡ Urge?` rescue pill
+/// - Edge-to-edge dynamic contribution grid
 class ClassicHabitCard extends StatelessWidget {
   final Habit habit;
   final int weekStartDay;
@@ -15,6 +18,7 @@ class ClassicHabitCard extends StatelessWidget {
   final VoidCallback? onLongPressCard;
   final VoidCallback onQuickAction;
   final VoidCallback onOpenQuickLog;
+  final VoidCallback? onOpenUrgeRescue;
 
   const ClassicHabitCard({
     super.key,
@@ -24,6 +28,7 @@ class ClassicHabitCard extends StatelessWidget {
     this.onLongPressCard,
     required this.onQuickAction,
     required this.onOpenQuickLog,
+    this.onOpenUrgeRescue,
   });
 
   @override
@@ -47,14 +52,14 @@ class ClassicHabitCard extends StatelessWidget {
           color: palette.card,
           borderRadius: BorderRadius.circular(22),
           border: Border.all(
-            color: isDoneToday && !habit.isQuit
+            color: isDoneToday
                 ? accent.withValues(alpha: 0.48)
                 : palette.border,
-            width: isDoneToday && !habit.isQuit ? 1.2 : 1.0,
+            width: isDoneToday ? 1.2 : 1.0,
           ),
           boxShadow: [
             BoxShadow(
-              color: isDoneToday && !habit.isQuit
+              color: isDoneToday
                   ? accent.withValues(alpha: 0.10)
                   : Colors.black.withValues(
                       alpha: palette.isDark ? 0.18 : 0.04,
@@ -69,7 +74,6 @@ class ClassicHabitCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                // Soft rounded icon/emoji badge
                 Container(
                   width: 44,
                   height: 44,
@@ -81,8 +85,7 @@ class ClassicHabitCard extends StatelessWidget {
                     child: HabitIconGlyph.forHabit(habit, size: 22),
                   ),
                 ),
-                const SizedBox(width: 13),
-                // Clean title + single-line calm status
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -124,66 +127,140 @@ class ClassicHabitCard extends StatelessWidget {
                               ),
                             ),
                           ],
+                          if (habit.streakShields > 0 && !habit.isQuit) ...[
+                            const SizedBox(width: 6),
+                            Icon(
+                              Icons.shield_rounded,
+                              size: 13,
+                              color: const Color(0xFF38BDF8)
+                                  .withValues(alpha: 0.9),
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 3),
-                      Row(
-                        children: [
-                          if (streak > 0) ...[
-                            Icon(
-                              Icons.local_fire_department_rounded,
-                              size: 13.5,
-                              color: accent,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              habit.isQuit ? '${streak}d clean' : '${streak}d',
-                              style: TextStyle(
+                      if (habit.isQuit)
+                        _LiveQuitStatusRow(
+                          habit: habit,
+                          accent: accent,
+                          palette: palette,
+                          isVerifiedCleanToday: isDoneToday,
+                          isSlippedToday: isSlippedToday,
+                        )
+                      else
+                        Row(
+                          children: [
+                            if (streak > 0) ...[
+                              Icon(
+                                Icons.local_fire_department_rounded,
+                                size: 13.5,
                                 color: accent,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
                               ),
-                            ),
-                            Text(
-                              ' · ',
-                              style: TextStyle(
-                                color: palette.textMuted,
-                                fontSize: 12,
+                              const SizedBox(width: 2),
+                              Text(
+                                '${streak}d',
+                                style: TextStyle(
+                                  color: accent,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                ' · ',
+                                style: TextStyle(
+                                  color: palette.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                            Expanded(
+                              child: Text(
+                                _subtitleText(
+                                    todayVal, isDoneToday, isSlippedToday),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isDoneToday
+                                      ? accent
+                                      : palette.textMuted,
+                                  fontSize: 12.5,
+                                  fontWeight: isDoneToday
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
                               ),
                             ),
                           ],
-                          Expanded(
-                            child: Text(
-                              _subtitleText(todayVal, isDoneToday, isSlippedToday),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: isDoneToday && !habit.isQuit
-                                    ? accent
-                                    : palette.textMuted,
-                                fontSize: 12.5,
-                                fontWeight: isDoneToday && !habit.isQuit
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 10),
-                // Tactile 46x46 1-Tap Check-In Button
+                if (habit.isQuit && onOpenUrgeRescue != null) ...[
+                  const SizedBox(width: 6),
+                  Semantics(
+                    button: true,
+                    label: 'Having an urge for ${habit.name}? Open 60 second rescue',
+                    child: Tooltip(
+                      message: 'Urge Rescue',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          onOpenUrgeRescue!();
+                        },
+                        child: ConstrainedBox(
+                          constraints:
+                              const BoxConstraints(minWidth: 48, minHeight: 48),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.warning.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color:
+                                      palette.warning.withValues(alpha: 0.45),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bolt_rounded,
+                                    size: 15,
+                                    color: palette.warning,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    'Urge?',
+                                    style: TextStyle(
+                                      color: palette.warning,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(width: 6),
                 _HabitActionButton(
                   habit: habit,
                   todayValue: todayVal,
                   progress: todayProgress,
-                  size: 46,
+                  size: 48,
                   onTap: () {
-                    HapticFeedback.lightImpact();
                     if (habit.trackingType == TrackingType.measurement ||
                         habit.isQuit) {
+                      HapticFeedback.lightImpact();
                       onOpenQuickLog();
                     } else {
                       onQuickAction();
@@ -225,12 +302,10 @@ class ClassicHabitCard extends StatelessWidget {
     );
   }
 
-  String _subtitleText(double todayVal, bool isDoneToday, bool isSlippedToday) {
-    if (habit.isQuit) {
-      if (isSlippedToday) return 'Slip logged today';
-      return habit.description.isNotEmpty
-          ? habit.description
-          : 'Clean today';
+  String _subtitleText(
+      double todayVal, bool isDoneToday, bool isSlippedToday) {
+    if (habit.isPausedOn(DateTime.now()) && !isDoneToday) {
+      return 'Rest mode · Streak protected';
     }
     if (habit.trackingType == TrackingType.count ||
         habit.trackingType == TrackingType.measurement) {
@@ -246,7 +321,78 @@ class ClassicHabitCard extends StatelessWidget {
   }
 }
 
-/// 2-column Bento Compact Card for seeing many habits at a glance.
+/// Lightweight 30-second refreshing clean-time display (`14d 06h 22m clean`).
+class _LiveQuitStatusRow extends StatefulWidget {
+  final Habit habit;
+  final Color accent;
+  final HabitPalette palette;
+  final bool isVerifiedCleanToday;
+  final bool isSlippedToday;
+
+  const _LiveQuitStatusRow({
+    required this.habit,
+    required this.accent,
+    required this.palette,
+    required this.isVerifiedCleanToday,
+    required this.isSlippedToday,
+  });
+
+  @override
+  State<_LiveQuitStatusRow> createState() => _LiveQuitStatusRowState();
+}
+
+class _LiveQuitStatusRowState extends State<_LiveQuitStatusRow> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.isSlippedToday) {
+      return Text(
+        'Slip logged today · Tap shield to edit',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: widget.palette.danger,
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+    }
+
+    final timerText = widget.habit.formattedCleanTimer();
+    final stateLabel =
+        widget.isVerifiedCleanToday ? 'Verified clean' : 'Clean so far';
+
+    return Text(
+      '$timerText · $stateLabel',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: widget.isVerifiedCleanToday
+            ? widget.accent
+            : widget.palette.textSecondary,
+        fontSize: 12.3,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+}
+
+/// 2-column Bento Compact Card with full count/measurement progress parity (`1/8 · 0d streak`).
 class CompactHabitCard extends StatelessWidget {
   final Habit habit;
   final int weekStartDay;
@@ -272,7 +418,6 @@ class CompactHabitCard extends StatelessWidget {
     final today = dateOnly(DateTime.now());
     final progress = habit.progressForDate(today, now: today);
     final isDone = progress >= 1.0;
-    final streak = habit.currentStreak(now: today);
     final todayVal = habit.valueForDate(today);
 
     return GestureDetector(
@@ -285,9 +430,7 @@ class CompactHabitCard extends StatelessWidget {
           color: palette.card,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isDone && !habit.isQuit
-                ? accent.withValues(alpha: 0.45)
-                : palette.border,
+            color: isDone ? accent.withValues(alpha: 0.45) : palette.border,
           ),
         ),
         child: Column(
@@ -311,11 +454,12 @@ class CompactHabitCard extends StatelessWidget {
                   habit: habit,
                   todayValue: todayVal,
                   progress: progress,
-                  size: 36,
+                  size: 38,
+                  minHitTarget: 48,
                   onTap: () {
-                    HapticFeedback.lightImpact();
                     if (habit.trackingType == TrackingType.measurement ||
                         habit.isQuit) {
+                      HapticFeedback.lightImpact();
                       onOpenQuickLog();
                     } else {
                       onQuickAction();
@@ -328,14 +472,14 @@ class CompactHabitCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Text(
               habit.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: palette.textPrimary,
-                fontSize: 14.5,
+                fontSize: 14.2,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -347,14 +491,17 @@ class CompactHabitCard extends StatelessWidget {
                   size: 12.5,
                   color: accent,
                 ),
-                const SizedBox(width: 2),
+                const SizedBox(width: 3),
                 Expanded(
                   child: Text(
-                    habit.isQuit ? '${streak}d clean' : '${streak}d streak',
+                    habit.formattedTodayProgressSummary(
+                      now: today,
+                      ultraCompact: true,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: palette.textSecondary,
+                      color: isDone ? accent : palette.textSecondary,
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                     ),
@@ -366,9 +513,9 @@ class CompactHabitCard extends StatelessWidget {
             HabitHeatmapGrid(
               habit: habit,
               weeks: 11,
-              tileSize: 8.8,
-              spacing: 2.4,
-              borderRadius: 2.6,
+              tileSize: 8.5,
+              spacing: 2.3,
+              borderRadius: 2.5,
               weekStartDay: weekStartDay,
               scrollable: true,
             ),
@@ -379,7 +526,7 @@ class CompactHabitCard extends StatelessWidget {
   }
 }
 
-/// Gita-inspired 7-day circular rhythm card: check off any of the last 7 days in one tap!
+/// 7-day circular rhythm card with full count/measurement progress parity (`1 / 8 glasses`).
 class WeeklyHabitCard extends StatelessWidget {
   final Habit habit;
   final VoidCallback onTapCard;
@@ -446,10 +593,17 @@ class WeeklyHabitCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        habit.formattedGoalSummary(),
+                        habit.formattedTodayProgressSummary(now: today),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: palette.textMuted,
+                          color: habit.isCompletedOn(today, now: today)
+                              ? accent
+                              : palette.textMuted,
                           fontSize: 12,
+                          fontWeight: habit.isCompletedOn(today, now: today)
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                         ),
                       ),
                     ],
@@ -488,92 +642,122 @@ class WeeklyHabitCard extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: days.map((d) {
                 final progress = habit.progressForDate(d, now: today);
                 final done = progress >= 1.0;
-                final slipped = progress < 0.0;
+                final slipped = progress <= -0.9;
+                final shielded = progress < -0.3 && progress > -0.9;
                 final partial = progress > 0.0 && progress < 1.0;
                 final isToday = d == today;
 
-                return GestureDetector(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    if (habit.trackingType == TrackingType.measurement ||
-                        habit.isQuit) {
-                      onOpenDayLog(d);
-                    } else {
-                      onToggleDay(d);
-                    }
-                  },
-                  onLongPress: () {
-                    HapticFeedback.mediumImpact();
-                    onOpenDayLog(d);
-                  },
-                  child: Column(
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
-                        width: 37,
-                        height: 37,
-                        decoration: BoxDecoration(
-                          color: slipped
-                              ? palette.danger.withValues(alpha: 0.22)
-                              : done
-                                  ? accent
-                                  : partial
-                                      ? accent.withValues(
-                                          alpha: 0.25 + progress * 0.45,
-                                        )
-                                      : Color.lerp(
-                                          palette.tileEmpty,
-                                          accent,
-                                          palette.isDark ? 0.14 : 0.10,
-                                        )!,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: isToday
-                                ? (done ? palette.textPrimary : accent)
-                                : (done ? accent : palette.border),
-                            width: isToday ? 1.8 : 1.0,
-                          ),
-                        ),
-                        child: Center(
-                          child: slipped
-                              ? Icon(
-                                  Icons.close_rounded,
-                                  color: palette.danger,
-                                  size: 17,
-                                )
-                              : done
-                                  ? const Icon(
-                                      Icons.check_rounded,
-                                      color: Colors.white,
-                                      size: 18,
-                                    )
-                                  : Text(
-                                      '${d.day}',
-                                      style: TextStyle(
-                                        color: partial
-                                            ? Colors.white
-                                            : palette.textSecondary,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
+                return Expanded(
+                  child: Semantics(
+                    button: true,
+                    checked: done,
+                    label:
+                        '${habit.name} on ${weekdayLabels[d.weekday - 1]} ${d.day}',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        if (habit.trackingType == TrackingType.measurement ||
+                            habit.isQuit) {
+                          HapticFeedback.lightImpact();
+                          onOpenDayLog(d);
+                        } else {
+                          onToggleDay(d);
+                        }
+                      },
+                      onLongPress: () {
+                        HapticFeedback.mediumImpact();
+                        onOpenDayLog(d);
+                      },
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 54),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              width: 36,
+                              height: 36,
+                              padding: const EdgeInsets.all(2),
+                              decoration: BoxDecoration(
+                                color: slipped
+                                    ? palette.danger.withValues(alpha: 0.22)
+                                    : shielded
+                                        ? const Color(0xFF38BDF8)
+                                            .withValues(alpha: 0.26)
+                                        : done
+                                            ? accent
+                                            : partial
+                                                ? accent.withValues(
+                                                    alpha:
+                                                        0.25 + progress * 0.45,
+                                                  )
+                                                : Color.lerp(
+                                                    palette.tileEmpty,
+                                                    accent,
+                                                    palette.isDark
+                                                        ? 0.14
+                                                        : 0.10,
+                                                  )!,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: isToday
+                                      ? (done ? palette.textPrimary : accent)
+                                      : (done ? accent : palette.border),
+                                  width: isToday ? 1.8 : 1.0,
+                                ),
+                              ),
+                              child: Center(
+                                child: slipped
+                                    ? Icon(
+                                        Icons.close_rounded,
+                                        color: palette.danger,
+                                        size: 17,
+                                      )
+                                    : shielded
+                                        ? const Icon(
+                                            Icons.shield_rounded,
+                                            color: Color(0xFF38BDF8),
+                                            size: 16,
+                                          )
+                                        : done
+                                            ? const Icon(
+                                                Icons.check_rounded,
+                                                color: Colors.white,
+                                                size: 18,
+                                              )
+                                            : FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  '${d.day}',
+                                                  style: TextStyle(
+                                                    color: partial
+                                                        ? Colors.white
+                                                        : palette.textSecondary,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              weekdayLabels[d.weekday - 1],
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: isToday ? accent : palette.textMuted,
+                                fontSize: 11,
+                                fontWeight:
+                                    isToday ? FontWeight.w800 : FontWeight.w600,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Text(
-                        weekdayLabels[d.weekday - 1],
-                        style: TextStyle(
-                          color: isToday ? accent : palette.textMuted,
-                          fontSize: 11,
-                          fontWeight:
-                              isToday ? FontWeight.w800 : FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 );
               }).toList(),
@@ -590,6 +774,7 @@ class _HabitActionButton extends StatelessWidget {
   final double todayValue;
   final double progress;
   final double size;
+  final double minHitTarget;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
 
@@ -597,7 +782,8 @@ class _HabitActionButton extends StatelessWidget {
     required this.habit,
     required this.todayValue,
     required this.progress,
-    this.size = 44,
+    this.size = 48,
+    this.minHitTarget = 48,
     required this.onTap,
     required this.onLongPress,
   });
@@ -607,57 +793,77 @@ class _HabitActionButton extends StatelessWidget {
     final palette = HabitPalette.of(context);
     final accent = habit.color;
     final isDone = progress >= 1.0;
-    final isSlipped = progress < 0.0;
+    final isSlipped = progress <= -0.9;
 
-    return GestureDetector(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: isSlipped
-              ? palette.danger.withValues(alpha: 0.18)
-              : isDone
-                  ? accent
-                  : accent.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(size * 0.36),
-          border: Border.all(
-            color: isSlipped
-                ? palette.danger.withValues(alpha: 0.65)
-                : isDone
-                    ? accent
-                    : accent.withValues(alpha: 0.42),
-            width: 1.3,
+    final semanticLabel = habit.isQuit
+        ? 'Check in abstinence or log slip for ${habit.name}'
+        : (isDone
+            ? '${habit.name} completed today, tap to undo'
+            : 'Complete ${habit.name} for today');
+
+    return Semantics(
+      button: true,
+      checked: isDone,
+      label: semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minWidth: math.max(size, minHitTarget),
+            minHeight: math.max(size, minHitTarget),
           ),
-          boxShadow: isDone && !habit.isQuit
-              ? [
-                  BoxShadow(
-                    color: accent.withValues(alpha: 0.32),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            if (!habit.isQuit && progress > 0 && progress < 1.0)
-              SizedBox(
-                width: size - 8,
-                height: size - 8,
-                child: CircularProgressIndicator(
-                  value: progress,
-                  strokeWidth: 2.5,
-                  backgroundColor: accent.withValues(alpha: 0.18),
-                  valueColor: AlwaysStoppedAnimation<Color>(accent),
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: size,
+              height: size,
+              decoration: BoxDecoration(
+                color: isSlipped
+                    ? palette.danger.withValues(alpha: 0.18)
+                    : isDone
+                        ? accent
+                        : accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(size * 0.36),
+                border: Border.all(
+                  color: isSlipped
+                      ? palette.danger.withValues(alpha: 0.65)
+                      : isDone
+                          ? accent
+                          : accent.withValues(alpha: 0.42),
+                  width: 1.3,
                 ),
+                boxShadow: isDone
+                    ? [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.32),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
-            _buildCenterIcon(palette, accent, isDone, isSlipped),
-          ],
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  if (!habit.isQuit && progress > 0 && progress < 1.0)
+                    SizedBox(
+                      width: size - 8,
+                      height: size - 8,
+                      child: CircularProgressIndicator(
+                        value: progress,
+                        strokeWidth: 2.5,
+                        backgroundColor: accent.withValues(alpha: 0.18),
+                        valueColor: AlwaysStoppedAnimation<Color>(accent),
+                      ),
+                    ),
+                  _buildCenterIcon(palette, accent, isDone, isSlipped),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -679,7 +885,7 @@ class _HabitActionButton extends StatelessWidget {
       }
       return Icon(
         Icons.shield_rounded,
-        color: Colors.white,
+        color: isDone ? Colors.white : accent,
         size: size * 0.46,
       );
     }

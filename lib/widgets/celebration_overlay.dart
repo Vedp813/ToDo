@@ -43,6 +43,7 @@ class _CelebrationOverlayState extends State<CelebrationOverlay>
   void didUpdateWidget(covariant CelebrationOverlay oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.triggerCount > oldWidget.triggerCount) {
+      if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return;
       _fire();
     }
   }

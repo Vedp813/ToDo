@@ -1,4 +1,4 @@
-package com.app.todo
+package com.todone.habit
 
 import android.app.Activity
 import android.appwidget.AppWidgetManager
@@ -13,8 +13,8 @@ import android.widget.ListView
 import android.widget.TextView
 
 /**
- * Shown automatically when the user adds a Discipline Habit widget to their Android home screen,
- * letting them choose which specific habit this widget instance tracks.
+ * Shown when the user places a To-Done Habit Grid widget on their Android Home Screen,
+ * letting them choose which habit to pin — plus a friendly preview mode if opened directly.
  */
 class HabitWidgetConfigureActivity : Activity() {
 
@@ -30,10 +30,7 @@ class HabitWidgetConfigureActivity : Activity() {
             AppWidgetManager.INVALID_APPWIDGET_ID
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
 
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
-            finish()
-            return
-        }
+        val isPreviewMode = appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID
 
         val widgetData = getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
         val habits = HabitWidgetProvider.loadAllHabits(widgetData)
@@ -43,6 +40,15 @@ class HabitWidgetConfigureActivity : Activity() {
 
         if (habits.isEmpty()) {
             emptyText.visibility = View.VISIBLE
+            emptyText.text = if (isPreviewMode) {
+                "Open To-Done to create your first habit, then pin a Home Screen Widget!"
+            } else {
+                "Create a habit in To-Done first, then add this widget."
+            }
+            emptyText.setOnClickListener {
+                startActivity(Intent(this, MainActivity::class.java))
+                finish()
+            }
             listView.visibility = View.GONE
             return
         }
@@ -60,15 +66,21 @@ class HabitWidgetConfigureActivity : Activity() {
         ) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
-                view.setTextColor(Color.parseColor("#FAF6F0"))
+                view.setTextColor(Color.parseColor("#F8FAFC"))
                 view.textSize = 16f
-                view.setPadding(16, 28, 16, 28)
+                view.setPadding(24, 32, 24, 32)
                 return view
             }
         }
 
         listView.adapter = adapter
         listView.setOnItemClickListener { _, _, position, _ ->
+            if (isPreviewMode) {
+                startActivity(Intent(this, MainActivity::class.java))
+                finish()
+                return@setOnItemClickListener
+            }
+
             val chosen = habits[position]
             val habitId = chosen.optString("id")
             HabitWidgetProvider.saveHabitIdForWidget(this, appWidgetId, habitId)

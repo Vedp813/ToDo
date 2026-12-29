@@ -17,11 +17,11 @@ import '../widgets/widget_guide_sheet.dart';
 import 'auth_screen.dart';
 import 'habit_detail_sheet.dart';
 
-/// Clean, calm Settings screen modeled after our Bhagavad Gita app:
-/// 1) Atmosphere Swatches & Display
-/// 2) Smart On-Device Daily Reminders
-/// 3) Live Home Screen Widget Preview & 1-Tap Setup
-/// 4) Archived Habits & Simple Data Backup (Local JSON + Optional Cloud Sync)
+/// Clean, calm Settings screen:
+/// 1) Responsive Atmosphere Swatches & Week Start
+/// 2) Smart On-Device Exact Reminders & Compassionate Rest Mode
+/// 3) Full-Width Live Home Screen Widget Preview & 1-Tap Setup
+/// 4) Archived Habits, 1-Tap Competitor Import (HabitKit/Loop/To-Done), Privacy & Account Lifecycle
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -97,11 +97,67 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _confirmDeleteAccount(
+    BuildContext context,
+    HabitStore store,
+  ) async {
+    final palette = HabitPalette.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: palette.bgMiddle,
+        title: Text(
+          'Delete Cloud Account?',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        content: Text(
+          'This permanently deletes your cloud account and synced server data immediately. Your offline habits on this device remain safe unless you uninstall.',
+          style: TextStyle(color: palette.textSecondary, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: palette.danger),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Forever'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && context.mounted) {
+      try {
+        await store.deleteCloudAccount();
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Cloud account permanently deleted.'),
+            ),
+          );
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not delete account: $e')),
+          );
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = HabitStoreScope.of(context);
     final p = HabitPalette.of(context);
     final archived = store.archivedHabits;
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
     return AmbientCanvas(
       seed: 6,
@@ -113,7 +169,7 @@ class SettingsScreen extends StatelessWidget {
             child: ListView(
               key: const ValueKey('settings_list'),
               physics: const BouncingScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 136),
               children: [
                 Text(
                   'Settings',
@@ -126,7 +182,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  'Atmosphere, smart reminders & widget',
+                  'Atmosphere, exact reminders, rest mode & widget',
                   style: TextStyle(
                     color: p.textMuted,
                     fontSize: 13,
@@ -185,7 +241,7 @@ class SettingsScreen extends StatelessWidget {
                   ],
                 ),
 
-                // 2. Archived Habits (surface cleanly right below Appearance when present)
+                // 2. Archived Habits
                 if (archived.isNotEmpty) ...[
                   const SizedBox(height: 18),
                   _SettingsGroup(
@@ -216,9 +272,9 @@ class SettingsScreen extends StatelessWidget {
 
                 const SizedBox(height: 18),
 
-                // 3. Smart On-Device Daily Reminders
+                // 3. Smart On-Device Exact Reminders & Compassionate Rest Mode
                 _SettingsGroup(
-                  title: 'Smart Local Reminders',
+                  title: 'Smart Local Reminders & Streaks',
                   children: [
                     SwitchListTile.adaptive(
                       secondary: Icon(
@@ -260,6 +316,9 @@ class SettingsScreen extends StatelessWidget {
                           ),
                         ),
                         trailing: TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                          ),
                           onPressed: () => _pickDigestTime(context, store),
                           child: Text(
                             store.smartDigestTime,
@@ -271,6 +330,110 @@ class SettingsScreen extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (isAndroid) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: Icon(
+                          Icons.alarm_on_rounded,
+                          color: p.accent,
+                        ),
+                        title: Text(
+                          'Enable Exact Reminder Timing',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Zero-drift alarms at your exact minute (Android 14+)',
+                          style: TextStyle(color: p.textMuted, fontSize: 12),
+                        ),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 20,
+                        ),
+                        onTap: () async {
+                          final granted = await NotificationService.instance
+                              .requestExactAlarmsPermission();
+                          store.refreshReminders();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  granted
+                                      ? 'Exact zero-drift reminder timing is active!'
+                                      : 'Enable Alarms & Reminders in system settings for exact timing.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: Icon(
+                        Icons.bedtime_outlined,
+                        color: store.isGlobalRestModeActive
+                            ? p.warning
+                            : p.textSecondary,
+                      ),
+                      title: Text(
+                        store.isGlobalRestModeActive
+                            ? 'Rest Mode Active (Until ${store.globalPausedUntil})'
+                            : 'Pause / Rest Mode (Sick or Travel)',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        store.isGlobalRestModeActive
+                            ? 'Streaks are safely frozen while you rest'
+                            : 'Protect all streaks for 3 or 7 days without guilt',
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
+                      trailing: store.isGlobalRestModeActive
+                          ? TextButton(
+                              onPressed: () =>
+                                  store.setGlobalRestMode(days: 0),
+                              child: const Text('Resume'),
+                            )
+                          : PopupMenuButton<int>(
+                              tooltip: 'Pause streaks',
+                              onSelected: (days) =>
+                                  store.setGlobalRestMode(days: days),
+                              itemBuilder: (_) => const [
+                                PopupMenuItem(
+                                  value: 3,
+                                  child: Text('Pause 3 Days'),
+                                ),
+                                PopupMenuItem(
+                                  value: 7,
+                                  child: Text('Pause 7 Days'),
+                                ),
+                                PopupMenuItem(
+                                  value: 14,
+                                  child: Text('Pause 14 Days'),
+                                ),
+                              ],
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                child: Text(
+                                  'Pause',
+                                  style: TextStyle(
+                                    color: p.accent,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
                     const Divider(height: 1),
                     ListTile(
                       leading: Icon(
@@ -296,7 +459,9 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       onTap: () async {
                         final result = await NotificationService.instance
-                            .sendTestNotification(habits: store.allActiveHabits);
+                            .sendTestNotification(
+                          habits: store.allActiveHabits,
+                        );
                         if (context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -315,7 +480,7 @@ class SettingsScreen extends StatelessWidget {
 
                 const SizedBox(height: 20),
 
-                // 4. Home Screen Widget Section (Gita pattern!)
+                // 4. Full-Width Home Screen Widget Section
                 Padding(
                   padding: const EdgeInsets.only(left: 4, bottom: 8),
                   child: Text(
@@ -330,9 +495,11 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 HabitWidgetPreviewCard(store: store),
                 const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: double.infinity,
+                    minHeight: 48,
+                  ),
                   child: FilledButton.icon(
                     onPressed: () {
                       HapticFeedback.lightImpact();
@@ -349,6 +516,10 @@ class SettingsScreen extends StatelessWidget {
                     style: FilledButton.styleFrom(
                       backgroundColor: p.accent,
                       foregroundColor: p.onAccent,
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 13,
+                        horizontal: 16,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(15),
                       ),
@@ -358,7 +529,7 @@ class SettingsScreen extends StatelessWidget {
 
                 const SizedBox(height: 22),
 
-                // 5. Simple Data Backup & Optional Cloud Sync
+                // 5. Data, Competitor Import, Privacy & Cloud Sync
                 _SettingsGroup(
                   title: 'Data & Backup',
                   children: [
@@ -373,7 +544,7 @@ class SettingsScreen extends StatelessWidget {
                         ),
                       ),
                       subtitle: Text(
-                        'Save or share a JSON file of your habits',
+                        'Save or share a portable JSON file of all tile history',
                         style: TextStyle(color: p.textMuted, fontSize: 12),
                       ),
                       trailing: const Icon(
@@ -394,7 +565,7 @@ class SettingsScreen extends StatelessWidget {
                         ),
                       ),
                       subtitle: Text(
-                        'Restore habits from a saved JSON file',
+                        '1-tap import: To-Done JSON, HabitKit JSON, or Loop CSV',
                         style: TextStyle(color: p.textMuted, fontSize: 12),
                       ),
                       trailing: const Icon(
@@ -434,6 +605,10 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         trailing: IconButton(
                           tooltip: 'Sync Now',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
                           onPressed: () async {
                             try {
                               await store.syncNow();
@@ -457,15 +632,37 @@ class SettingsScreen extends StatelessWidget {
                       ),
                       const Divider(height: 1),
                       ListTile(
-                        leading: Icon(Icons.logout_rounded, color: p.danger),
+                        leading: Icon(
+                          Icons.logout_rounded,
+                          color: p.textSecondary,
+                        ),
                         title: Text(
                           'Sign Out',
                           style: TextStyle(
-                            color: p.danger,
+                            color: p.textPrimary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                         onTap: () => store.signOut(),
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: Icon(
+                          Icons.delete_forever_rounded,
+                          color: p.danger,
+                        ),
+                        title: Text(
+                          'Delete Cloud Account',
+                          style: TextStyle(
+                            color: p.danger,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          'Permanently erase cloud account & server data',
+                          style: TextStyle(color: p.textMuted, fontSize: 12),
+                        ),
+                        onTap: () => _confirmDeleteAccount(context, store),
                       ),
                     ] else
                       ListTile(
@@ -482,7 +679,7 @@ class SettingsScreen extends StatelessWidget {
                           ),
                         ),
                         subtitle: Text(
-                          'Optional cloud sync across multiple phones',
+                          'Optional delta cloud sync across multiple phones',
                           style: TextStyle(color: p.textMuted, fontSize: 12),
                         ),
                         trailing: const Icon(
@@ -496,13 +693,39 @@ class SettingsScreen extends StatelessWidget {
                           ),
                         ),
                       ),
+                    const Divider(height: 1),
+                    SwitchListTile.adaptive(
+                      secondary: Icon(
+                        Icons.privacy_tip_outlined,
+                        color: p.textSecondary,
+                      ),
+                      activeTrackColor: p.accent,
+                      title: Text(
+                        'Share Anonymous Diagnostics',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Off by default · Zero telemetry leaves your device without opt-in',
+                        style: TextStyle(color: p.textMuted, fontSize: 12),
+                      ),
+                      value: store.analyticsOptIn,
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        store.setAnalyticsOptIn(v);
+                      },
+                    ),
                   ],
                 ),
 
                 const SizedBox(height: 22),
                 Center(
                   child: Text(
-                    'To-Done · v1.0 · 100% Offline-First',
+                    'To-Done · v2.0 · Offline-First & Private by Default',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       color: p.textMuted,
                       fontSize: 12,
@@ -575,16 +798,20 @@ class _OptionPill extends StatelessWidget {
     final palette = HabitPalette.of(context);
     return Expanded(
       child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           HapticFeedback.selectionClick();
           onTap();
         },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 8),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? palette.accentSoft : palette.cardElevated.withValues(alpha: 0.6),
+            color: selected
+                ? palette.accentSoft
+                : palette.cardElevated.withValues(alpha: 0.6),
             borderRadius: BorderRadius.circular(13),
             border: Border.all(
               color: selected ? palette.accent : palette.border,
@@ -631,7 +858,8 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _errorText = 'Invalid backup JSON. Please check and try again.';
+          _errorText =
+              'Unrecognized format. Paste To-Done JSON, HabitKit JSON, or Loop CSV.';
         });
       }
     }
@@ -654,7 +882,7 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Paste a To-Done backup JSON below to restore or merge your habits locally.',
+            'Auto-detects To-Done JSON, HabitKit JSON exports, and Loop Habit Tracker CSV — merging duplicates automatically.',
             style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
           ),
           const SizedBox(height: 12),
@@ -666,7 +894,7 @@ class _ImportBackupDialogState extends State<_ImportBackupDialog> {
               if (_errorText != null) setState(() => _errorText = null);
             },
             decoration: InputDecoration(
-              hintText: '{"app": "To-Done", "habits": [...]}',
+              hintText: '{"app": "To-Done", "habits": [...]} or Loop CSV',
               errorText: _errorText,
             ),
           ),

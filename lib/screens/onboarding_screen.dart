@@ -94,9 +94,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         ),
                         if (_step > 0) ...[
                           const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
+                          SizedBox(
+                            width: double.infinity,
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
                               GestureDetector(
                                 onTap: () {
                                   HapticFeedback.selectionClick();
@@ -150,8 +155,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                              ),
-                            ],
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ],
@@ -172,14 +178,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   // Bottom primary thumb-zone CTA
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 8, 22, 18),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 54,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: double.infinity,
+                        minHeight: 54,
+                      ),
                       child: FilledButton(
                         onPressed: _saving ? null : _next,
                         style: FilledButton.styleFrom(
                           backgroundColor: p.accent,
                           foregroundColor: p.onAccent,
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 14,
+                            horizontal: 16,
+                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(18),
                           ),
@@ -190,6 +202,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               : (_selectedIds.isEmpty
                                   ? 'Start Blank'
                                   : 'Continue with ${_selectedIds.length} ${_selectedIds.length == 1 ? 'Habit' : 'Habits'}'),
+                          textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -239,7 +252,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Check off your daily habits in a single tap, watch your visual streak grids glow, and get gentle smart nudges — 100% offline and private.',
+                  'Check off your daily habits in a single tap, watch your visual streak grids glow, and get gentle smart nudges — offline-first and private by default.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: p.textSecondary,
@@ -279,6 +292,12 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   Widget _buildPickerPage(HabitPalette p) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final useSingleColumn = textScale > 1.35;
+    final cardExtent = useSingleColumn
+        ? (96.0 * textScale.clamp(1.0, 1.75))
+        : (116.0 * textScale.clamp(1.0, 1.35));
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 22),
       child: Column(
@@ -309,11 +328,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             child: GridView.builder(
               physics: const BouncingScrollPhysics(),
               itemCount: HabitCatalog.starterTemplates.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: useSingleColumn ? 1 : 2,
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                childAspectRatio: 1.28,
+                mainAxisExtent: cardExtent,
               ),
               itemBuilder: (context, idx) {
                 final tpl = HabitCatalog.starterTemplates[idx];
@@ -347,6 +366,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Row(
                           children: [
@@ -369,26 +389,31 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                             ),
                           ],
                         ),
-                        const Spacer(),
-                        Text(
-                          tpl.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          tpl.description,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: p.textMuted,
-                            fontSize: 11.5,
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              tpl.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              tpl.description,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.textMuted,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -550,12 +575,14 @@ class _FeatureChip extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: palette.accent),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: palette.textPrimary,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ],

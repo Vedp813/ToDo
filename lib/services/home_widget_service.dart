@@ -20,8 +20,8 @@ const String kAndroidMultiWidgetProvider = 'MultiHabitWidgetProvider';
 const String kIOSWidgetKind = 'DisciplineHabitWidget';
 const String kIOSMultiWidgetKind = 'MultiHabitListWidget';
 
-/// Top-level background callback invoked when a user taps the check-in button
-/// directly on an Android Home Screen Widget.
+/// Top-level <100ms background callback invoked when a user taps check-in
+/// directly on an Android Home Screen Widget or Notification Action button.
 @pragma('vm:entry-point')
 Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
   if (uri == null || uri.host != 'checkin') return;
@@ -39,47 +39,72 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
         .map(Habit.fromJson)
         .toList();
 
-    final idx = decoded.indexWhere((h) => h.id == habitId && h.deletedAt == null);
+    final idx =
+        decoded.indexWhere((h) => h.id == habitId && h.deletedAt == null);
     if (idx == -1) return;
 
     final habit = decoded[idx];
     final today = dateOnly(DateTime.now());
     final todayKey = formatDateKey(today);
     final nowUtc = DateTime.now().toUtc();
-    final curVal = habit.valueForDate(today);
-
-    double nextVal;
-    if (habit.isQuit) {
-      nextVal = curVal >= 1.0 ? 0.0 : 1.0;
-    } else if (habit.trackingType == TrackingType.boolean) {
-      nextVal = curVal >= habit.targetValue ? 0.0 : habit.targetValue;
-    } else if (habit.trackingType == TrackingType.count) {
-      nextVal = curVal >= habit.targetValue ? 0.0 : curVal + 1.0;
-    } else {
-      nextVal = curVal >= habit.targetValue ? 0.0 : habit.targetValue;
-    }
-
-    final existing = habit.entries[todayKey];
     final newEntries = Map<String, HabitEntry>.from(habit.entries);
-    newEntries[todayKey] = HabitEntry(
-      id: existing?.id ?? '${habitId}_$todayKey',
-      habitId: habitId,
-      date: todayKey,
-      value: nextVal,
-      note: existing?.note,
-      updatedAt: nowUtc,
-    );
+    final existing = habit.entryForDate(today);
+
+    if (habit.isQuit) {
+      // Toggle explicit Verified Clean Day (never accidentally logs a slip from a 1-tap widget!)
+      if (habit.isVerifiedCleanOn(today, now: today) && existing != null) {
+        newEntries[todayKey] = existing.copyWith(
+          value: 0.0,
+          deletedAt: nowUtc,
+          updatedAt: nowUtc,
+        );
+      } else {
+        newEntries[todayKey] = HabitEntry(
+          id: existing?.id ?? '${habitId}_$todayKey',
+          habitId: habitId,
+          date: todayKey,
+          value: 0.0,
+          entryKind: EntryKind.progress,
+          note: existing?.note,
+          updatedAt: nowUtc,
+        );
+      }
+    } else {
+      final curVal = habit.valueForDate(today);
+      double nextVal;
+      if (habit.trackingType == TrackingType.boolean) {
+        nextVal = curVal >= habit.targetValue ? 0.0 : habit.targetValue;
+      } else if (habit.trackingType == TrackingType.count) {
+        nextVal = curVal >= habit.targetValue ? 0.0 : curVal + 1.0;
+      } else {
+        nextVal = curVal >= habit.targetValue ? 0.0 : habit.targetValue;
+      }
+
+      newEntries[todayKey] = HabitEntry(
+        id: existing?.id ?? '${habitId}_$todayKey',
+        habitId: habitId,
+        date: todayKey,
+        value: nextVal,
+        entryKind: EntryKind.progress,
+        note: existing?.note,
+        updatedAt: nowUtc,
+      );
+    }
 
     decoded[idx] = habit.copyWith(entries: newEntries, updatedAt: nowUtc);
     await prefs.setString(
       'habitgrid.habits.v1',
       jsonEncode(decoded.map((h) => h.toJson()).toList()),
     );
+    await prefs.setString('todone.dirty_since.v2', nowUtc.toIso8601String());
 
     final weekStart = prefs.getInt('habitgrid.week_start.v1') ?? 1;
-    final digestEnabled = prefs.getBool('todone.smart_digest_enabled.v1') ?? true;
-    final digestTime = prefs.getString('todone.smart_digest_time.v1') ?? '20:00';
-    await HomeWidgetService.instance.syncWidgets(decoded, weekStartDay: weekStart);
+    final digestEnabled =
+        prefs.getBool('todone.smart_digest_enabled.v1') ?? true;
+    final digestTime =
+        prefs.getString('todone.smart_digest_time.v1') ?? '20:00';
+    await HomeWidgetService.instance
+        .syncWidgets(decoded, weekStartDay: weekStart);
     await NotificationService.instance.syncHabitReminders(
       decoded,
       smartDigestEnabled: digestEnabled,
@@ -90,7 +115,7 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
   }
 }
 
-/// Bridges Discipline's Flutter habit store with native Android & iOS Home Screen Widgets.
+/// Bridges To-Done's Flutter habit store with native Android & iOS Home Screen Widgets.
 class HomeWidgetService {
   HomeWidgetService._();
   static final HomeWidgetService instance = HomeWidgetService._();
@@ -105,7 +130,9 @@ class HomeWidgetService {
     }
     try {
       await HomeWidget.setAppGroupId(kAppGroupId);
-      await HomeWidget.registerInteractivityCallback(homeWidgetBackgroundCallback);
+      await HomeWidget.registerInteractivityCallback(
+        homeWidgetBackgroundCallback,
+      );
       _initialized = true;
     } catch (e) {
       _supported = false;
@@ -113,8 +140,6 @@ class HomeWidgetService {
     }
   }
 
-  /// Syncs all active habits + their 16-week contribution grids into native widget storage
-  /// and asks iOS/Android to refresh all pinned habit widgets immediately.
   Future<void> syncWidgets(
     List<Habit> habits, {
     int weekStartDay = 1,
@@ -140,7 +165,7 @@ class HomeWidgetService {
         for (var i = 0; i < totalWeeks * 7; i++) {
           final d = gridStart.add(Duration(days: i));
           if (d.isAfter(today)) {
-            days.add(-2.0); // Future placeholder
+            days.add(-2.0);
           } else {
             days.add(
               double.parse(h.progressForDate(d, now: today).toStringAsFixed(2)),
@@ -151,11 +176,17 @@ class HomeWidgetService {
         final todayVal = h.valueForDate(today);
         String todayLabel;
         if (h.isQuit) {
-          todayLabel = h.isSlippedOn(today, now: today)
-              ? 'Slip logged'
-              : '${h.currentStreak(now: today)}d clean';
+          if (h.isSlippedOn(today, now: today)) {
+            todayLabel = 'Slip logged';
+          } else if (h.isVerifiedCleanOn(today, now: today)) {
+            todayLabel = 'Verified clean';
+          } else {
+            todayLabel = h.formattedCleanTimer();
+          }
         } else if (h.trackingType == TrackingType.boolean) {
-          todayLabel = h.isCompletedOn(today, now: today) ? 'Done today' : 'Tap to complete';
+          todayLabel = h.isCompletedOn(today, now: today)
+              ? 'Done today'
+              : 'Tap to complete';
         } else {
           final unit = h.unit.isEmpty ? '' : ' ${h.unit}';
           todayLabel =
@@ -199,13 +230,12 @@ class HomeWidgetService {
     }
   }
 
-  /// Drains any interactive check-ins made directly from an iOS 17+ WidgetKit button
-  /// while the app was closed, returning a list of (habitId, dateKey) pairs to apply.
   Future<List<Map<String, String>>> drainPendingIOSCheckins() async {
     await init();
     if (!_supported || !_initialized) return const [];
     try {
-      final raw = await HomeWidget.getWidgetData<String>(kWidgetPendingCheckinsKey);
+      final raw =
+          await HomeWidget.getWidgetData<String>(kWidgetPendingCheckinsKey);
       if (raw == null || raw.isEmpty) return const [];
       await HomeWidget.saveWidgetData<String>(kWidgetPendingCheckinsKey, '');
       final decoded = jsonDecode(raw);
@@ -224,7 +254,6 @@ class HomeWidgetService {
     }
   }
 
-  /// Requests Android 8+ native 1-tap "Add Widget to Home Screen" pin prompt.
   Future<bool> requestPinAndroidWidget({bool multiHabit = false}) async {
     await init();
     if (kIsWeb || !_supported || !_initialized) return false;

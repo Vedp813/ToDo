@@ -14,7 +14,7 @@ import 'habit_icon.dart';
 enum HabitWidgetPreviewStyle {
   mediumGrid('Medium Grid', '4×2'),
   smallTile('Small Tile', '2×2'),
-  multiHabitList('Multi-Habit', '4×2');
+  multiHabitList('Multi-Habit', '4×3');
 
   final String label;
   final String sizeBadge;
@@ -188,34 +188,51 @@ class HabitWidgetPreviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          if (active.isNotEmpty)
-            HabitHeatmapGrid(
-              habit: sample,
-              weeks: 16,
-              tileSize: 9.6,
-              spacing: 2.6,
-              weekStartDay: store.weekStartDay,
-            )
-          else
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(14, (col) {
-                return Column(
-                  children: List.generate(5, (row) {
-                    final lit = (col + row) % 3 != 0;
-                    return Container(
-                      width: 11,
-                      height: 11,
-                      margin: EdgeInsets.only(bottom: row == 4 ? 0 : 3),
-                      decoration: BoxDecoration(
-                        color: lit ? accent : emptyTint,
-                        borderRadius: BorderRadius.circular(3.2),
-                      ),
-                    );
-                  }),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              const tileSize = 10.4;
+              const gap = 3.0;
+              final dynamicWeeks = ((constraints.maxWidth + gap) /
+                      (tileSize + gap))
+                  .floor()
+                  .clamp(16, 36);
+              if (active.isNotEmpty) {
+                return SizedBox(
+                  width: double.infinity,
+                  child: FittedBox(
+                    fit: BoxFit.fitWidth,
+                    alignment: Alignment.centerLeft,
+                    child: HabitHeatmapGrid(
+                      habit: sample,
+                      weeks: dynamicWeeks,
+                      tileSize: tileSize,
+                      spacing: gap,
+                      weekStartDay: store.weekStartDay,
+                    ),
+                  ),
                 );
-              }),
-            ),
+              }
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: List.generate(dynamicWeeks, (col) {
+                  return Column(
+                    children: List.generate(5, (row) {
+                      final lit = (col + row) % 3 != 0;
+                      return Container(
+                        width: 10.5,
+                        height: 10.5,
+                        margin: EdgeInsets.only(bottom: row == 4 ? 0 : 3),
+                        decoration: BoxDecoration(
+                          color: lit ? accent : emptyTint,
+                          borderRadius: BorderRadius.circular(3.2),
+                        ),
+                      );
+                    }),
+                  );
+                }),
+              );
+            },
+          ),
         ],
       ),
     );

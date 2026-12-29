@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
 /// Ultra-clean modern HabitKit canvas: deep neutral slate/OLED backdrop with
-/// zero distracting watermarks so colorful habit tile grids stand out sharply.
+/// zero idle CPU animations (0 fps idle) and Reduced Motion support.
 class AmbientCanvas extends StatelessWidget {
   final Widget child;
   final int seed;
@@ -17,44 +17,53 @@ class AmbientCanvas extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = HabitPalette.of(context);
     final isOled = palette.preset == TodoThemePreset.pureOled;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        color: isOled ? Colors.black : null,
-        gradient: isOled
-            ? null
-            : LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [palette.bgTop, palette.bgMiddle, palette.bgBottom],
-                stops: const [0.0, 0.5, 1.0],
-              ),
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (!isOled)
-            IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0.0, -0.85),
-                    radius: 1.15,
-                    colors: [
-                      palette.auraColor.withValues(
-                        alpha: palette.isDark ? 0.06 : 0.04,
-                      ),
-                      Colors.transparent,
-                    ],
-                  ),
+    final decoration = BoxDecoration(
+      color: isOled ? Colors.black : null,
+      gradient: isOled
+          ? null
+          : LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [palette.bgTop, palette.bgMiddle, palette.bgBottom],
+              stops: const [0.0, 0.5, 1.0],
+            ),
+    );
+
+    final inner = Stack(
+      fit: StackFit.expand,
+      children: [
+        if (!isOled)
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(0.0, -0.85),
+                  radius: 1.15,
+                  colors: [
+                    palette.auraColor.withValues(
+                      alpha: palette.isDark ? 0.06 : 0.04,
+                    ),
+                    Colors.transparent,
+                  ],
                 ),
               ),
             ),
-          child,
-        ],
-      ),
+          ),
+        child,
+      ],
+    );
+
+    if (reduceMotion) {
+      return DecoratedBox(decoration: decoration, child: inner);
+    }
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+      decoration: decoration,
+      child: inner,
     );
   }
 }

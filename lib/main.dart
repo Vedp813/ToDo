@@ -40,6 +40,7 @@ class _DisciplineAppState extends State<DisciplineApp>
     if (state == AppLifecycleState.resumed) {
       _store.syncFromHomeWidget();
       _store.refreshReminders();
+      _store.scheduleJitteredBackgroundSync();
     }
   }
 

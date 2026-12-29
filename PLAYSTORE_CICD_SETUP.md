@@ -15,9 +15,9 @@ Once your Play Console account is active, complete the 5 one-time steps below (~
 
 Right now `android/app/build.gradle.kts` and `.github/workflows/playstore-cicd.yml` use:
 ```text
-com.app.todo
+com.todone.habit
 ```
-> **Important:** Google Play package IDs are globally unique across all Android apps. When you create your app in Play Console and upload your first `.aab`, if Play Console says `com.app.todo` is already taken by another developer:
+> **Important:** Google Play package IDs are globally unique across all Android apps. When you create your app in Play Console and upload your first `.aab`, if Play Console says `com.todone.habit` is already taken by another developer:
 > 1. Change `applicationId` (and `namespace` if desired) in `android/app/build.gradle.kts` + `packageName` in `.github/workflows/playstore-cicd.yml` to a unique domain like `com.vedpatel.todone`.
 > 2. In Firebase Console, add an Android app for `com.vedpatel.todone` and replace `android/app/google-services.json`.
 

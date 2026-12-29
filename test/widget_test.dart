@@ -5,7 +5,7 @@ import 'package:todo/models/habit.dart';
 import 'package:todo/widgets/to_done_wordmark.dart';
 
 void main() {
-  test('Habit streak and quit-mode logic compute accurately', () {
+  test('Habit streak and v2.0 quit-mode abstinence logic compute accurately', () {
     final today = dateOnly(DateTime.now());
     final yesterday = today.subtract(const Duration(days: 1));
     final twoDaysAgo = today.subtract(const Duration(days: 2));
@@ -60,14 +60,33 @@ void main() {
           habitId: 'q1',
           date: formatDateKey(twoDaysAgo),
           value: 1.0,
+          entryKind: EntryKind.slip,
           updatedAt: twoDaysAgo.toUtc(),
         ),
       },
     );
 
+    // Slip 2 days ago, clean yesterday (1d), unverified clean-so-far today (no premature completion!)
     expect(quitHabit.isSlippedOn(twoDaysAgo, now: today), isTrue);
-    expect(quitHabit.isCompletedOn(today, now: today), isTrue);
-    expect(quitHabit.currentStreak(now: today), 2);
+    expect(quitHabit.isCompletedOn(today, now: today), isFalse);
+    expect(quitHabit.currentStreak(now: today), 1);
+
+    // Once user explicitly verifies today as a Clean Day, today completes and streak becomes 2
+    final verifiedQuit = quitHabit.copyWith(
+      entries: {
+        ...quitHabit.entries,
+        formatDateKey(today): HabitEntry(
+          id: 'qe_today',
+          habitId: 'q1',
+          date: formatDateKey(today),
+          value: 0.0,
+          entryKind: EntryKind.progress,
+          updatedAt: today.toUtc(),
+        ),
+      },
+    );
+    expect(verifiedQuit.isCompletedOn(today, now: today), isTrue);
+    expect(verifiedQuit.currentStreak(now: today), 2);
   });
 
   testWidgets('DisciplineApp onboarding flows cleanly into dashboard & tabs', (
@@ -77,7 +96,7 @@ void main() {
     await tester.pumpWidget(const DisciplineApp());
     await tester.pumpAndSettle();
 
-    // First-launch Welcome screen
+    // First-launch Welcome screen with transparent vector ToDoneWordmark
     expect(find.byType(ToDoneWordmark), findsOneWidget);
     expect(find.text('Get Started'), findsOneWidget);
 

@@ -3,12 +3,14 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 import '../models/habit.dart';
 import '../services/api_client.dart';
 import '../services/home_widget_service.dart';
+import '../services/import_service.dart';
 import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/habit_catalog.dart';
@@ -24,12 +26,16 @@ class HabitStore extends ChangeNotifier {
   static const _kRefreshTokenKey = 'habitgrid.refresh_token.v1';
   static const _kUserKey = 'habitgrid.user.v1';
   static const _kLastSyncKey = 'habitgrid.last_sync.v1';
+  static const _kSyncCursorKey = 'todone.sync_cursor.v2';
+  static const _kDirtyPayloadSinceKey = 'todone.dirty_since.v2';
   static const _kOnboardedKey = 'discipline.onboarded.v1';
   static const _kDismissedBackupBannerKey = 'todone.dismissed_backup_banner.v1';
   static const _kPureBlackOledKey = 'todone.pure_black_oled.v1';
   static const _kThemePresetKey = 'todone.theme_preset.v1';
   static const _kSmartDigestEnabledKey = 'todone.smart_digest_enabled.v1';
   static const _kSmartDigestTimeKey = 'todone.smart_digest_time.v1';
+  static const _kGlobalPausedUntilKey = 'todone.global_paused_until.v2';
+  static const _kAnalyticsOptInKey = 'todone.analytics_opt_in.v2';
 
   final List<Habit> _habits = [];
   ThemeMode _themeMode = ThemeMode.dark;
@@ -42,6 +48,8 @@ class HabitStore extends ChangeNotifier {
   bool _dismissedBackupBanner = false;
   bool _smartDigestEnabled = true;
   String _smartDigestTime = '20:00';
+  String? _globalPausedUntil; // YYYY-MM-DD
+  bool _analyticsOptIn = false;
   int _celebrationCounter = 0;
 
   late final ApiClient _api;
@@ -49,14 +57,30 @@ class HabitStore extends ChangeNotifier {
   String? _refreshToken;
   UserProfile? _user;
   DateTime? _lastSyncedAt;
+  String? _syncCursor;
+  DateTime? _dirtySince;
   SyncStatus _syncStatus = SyncStatus.offline;
   String? _syncError;
   bool _initialized = false;
   Timer? _syncDebounce;
+  Timer? _jitteredBgTimer;
 
   HabitStore() {
     _api = ApiClient(baseUrl: defaultApiBaseUrl);
+    NotificationService.instance.onForegroundMarkDone = (habitId) async {
+      await quickAction(habitId);
+    };
     unawaited(_init());
+  }
+
+  @override
+  void dispose() {
+    _syncDebounce?.cancel();
+    _jitteredBgTimer?.cancel();
+    if (NotificationService.instance.onForegroundMarkDone != null) {
+      NotificationService.instance.onForegroundMarkDone = null;
+    }
+    super.dispose();
   }
 
   bool get isInitialized => _initialized;
@@ -66,6 +90,8 @@ class HabitStore extends ChangeNotifier {
   TodoThemePreset get themePreset => _themePreset;
   bool get smartDigestEnabled => _smartDigestEnabled;
   String get smartDigestTime => _smartDigestTime;
+  String? get globalPausedUntil => _globalPausedUntil;
+  bool get analyticsOptIn => _analyticsOptIn;
   int get celebrationCounter => _celebrationCounter;
   ThemeMode get themeMode => _themeMode;
   DashboardLayout get layout => _layout;
@@ -74,8 +100,30 @@ class HabitStore extends ChangeNotifier {
   UserProfile? get user => _user;
   bool get isSignedIn => _accessToken != null && _user != null;
   DateTime? get lastSyncedAt => _lastSyncedAt;
+  String? get syncCursor => _syncCursor;
   SyncStatus get syncStatus => _syncStatus;
   String? get syncError => _syncError;
+
+  bool get isGlobalRestModeActive {
+    if (_globalPausedUntil == null || _globalPausedUntil!.length != 10) {
+      return false;
+    }
+    try {
+      final until = parseDateKey(_globalPausedUntil!);
+      return !dateOnly(DateTime.now()).isAfter(until);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Total earned Streak Shields currently stored across active habits (capped 0..3 per habit).
+  int get totalAvailableShields {
+    var sum = 0;
+    for (final h in allActiveHabits) {
+      sum += h.streakShields;
+    }
+    return sum;
+  }
 
   List<Habit> get activeHabits {
     final list = _habits
@@ -188,6 +236,8 @@ class HabitStore extends ChangeNotifier {
       _dismissedBackupBanner = prefs.getBool(_kDismissedBackupBannerKey) ?? false;
       _smartDigestEnabled = prefs.getBool(_kSmartDigestEnabledKey) ?? true;
       _smartDigestTime = prefs.getString(_kSmartDigestTimeKey) ?? '20:00';
+      _globalPausedUntil = prefs.getString(_kGlobalPausedUntilKey);
+      _analyticsOptIn = prefs.getBool(_kAnalyticsOptInKey) ?? false;
 
       _accessToken = prefs.getString(_kAccessTokenKey);
       _refreshToken = prefs.getString(_kRefreshTokenKey);
@@ -199,6 +249,11 @@ class HabitStore extends ChangeNotifier {
       final lastSyncStr = prefs.getString(_kLastSyncKey);
       if (lastSyncStr != null) {
         _lastSyncedAt = DateTime.tryParse(lastSyncStr);
+      }
+      _syncCursor = prefs.getString(_kSyncCursorKey);
+      final dirtyStr = prefs.getString(_kDirtyPayloadSinceKey);
+      if (dirtyStr != null) {
+        _dirtySince = DateTime.tryParse(dirtyStr);
       }
 
       final habitsJson = prefs.getString(_kHabitsKey);
@@ -221,6 +276,8 @@ class HabitStore extends ChangeNotifier {
       if (!_hasCompletedOnboarding && _habits.isNotEmpty) {
         _habits.clear();
         await _persistHabits();
+      } else {
+        await _reconcileStreakShields();
       }
 
       _syncNotifications();
@@ -231,7 +288,7 @@ class HabitStore extends ChangeNotifier {
 
       if (isSignedIn) {
         _syncStatus = SyncStatus.synced;
-        unawaited(syncNow(silent: true));
+        scheduleJitteredBackgroundSync();
       }
     } catch (e) {
       debugPrint('HabitStore init error: $e');
@@ -239,6 +296,144 @@ class HabitStore extends ChangeNotifier {
       _initialized = true;
       notifyListeners();
     }
+  }
+
+  /// Compassionate Streak Engine:
+  /// 1. Every 7 consecutive days of consistency awards +1 Streak Shield (up to 3 stored).
+  /// 2. If yesterday was a single missed scheduled day on an active streak (>=2 days prior)
+  ///    and the habit has >=1 stored shield, automatically deploys a frosted Streak Shield!
+  Future<void> _reconcileStreakShields({DateTime? now}) async {
+    final today = dateOnly(now ?? DateTime.now());
+    final yesterday = today.subtract(const Duration(days: 1));
+    final yKey = formatDateKey(yesterday);
+    var mutated = false;
+
+    for (var i = 0; i < _habits.length; i++) {
+      var h = _habits[i];
+      if (h.isArchived || h.deletedAt != null || h.isQuit) continue;
+
+      // Auto-deploy 1 stored shield if yesterday was missed right after an active streak
+      if (h.streakShields > 0 &&
+          h.isScheduledOn(yesterday) &&
+          !h.isPausedOn(yesterday) &&
+          !h.isCompletedOn(yesterday, now: today) &&
+          !h.isShieldedOn(yesterday)) {
+        final twoDaysAgo = today.subtract(const Duration(days: 2));
+        if (!twoDaysAgo.isBefore(dateOnly(h.createdAt.toLocal())) &&
+            h.isCompletedOn(twoDaysAgo, now: today)) {
+          final nowUtc = DateTime.now().toUtc();
+          final updatedEntries = Map<String, HabitEntry>.from(h.entries);
+          updatedEntries[yKey] = HabitEntry(
+            id: '${h.id}_$yKey',
+            habitId: h.id,
+            date: yKey,
+            value: 0.0,
+            entryKind: EntryKind.shield,
+            note: 'Streak Shield auto-protected missed day',
+            updatedAt: nowUtc,
+          );
+          h = h.copyWith(
+            streakShields: (h.streakShields - 1).clamp(0, 3),
+            entries: updatedEntries,
+            updatedAt: nowUtc,
+          );
+          _habits[i] = h;
+          mutated = true;
+        }
+      }
+
+      // Award +1 Streak Shield for each new 7-day streak milestone reached
+      final streak = h.currentStreak(now: today);
+      final milestone = (streak ~/ 7) * 7;
+      if (milestone >= 7 && milestone > h.lastShieldMilestone) {
+        final newlyEarned = ((milestone - h.lastShieldMilestone) ~/ 7).clamp(1, 3);
+        final nextShields = (h.streakShields + newlyEarned).clamp(0, 3);
+        _habits[i] = h.copyWith(
+          streakShields: nextShields,
+          lastShieldMilestone: milestone,
+          updatedAt: DateTime.now().toUtc(),
+        );
+        mutated = true;
+      }
+    }
+
+    if (mutated) {
+      await _persistHabits();
+      _markDirtyAndScheduleSync();
+    }
+  }
+
+  /// Toggle Intentional Rest / Sick / Travel Mode globally (1–14 days, or `days == 0` to resume).
+  Future<void> setGlobalRestMode({required int days}) async {
+    final nowUtc = DateTime.now().toUtc();
+    if (days <= 0) {
+      _globalPausedUntil = null;
+      for (var i = 0; i < _habits.length; i++) {
+        if (_habits[i].deletedAt == null && _habits[i].pausedUntil != null) {
+          _habits[i] = _habits[i].copyWith(
+            clearPausedUntil: true,
+            updatedAt: nowUtc,
+          );
+        }
+      }
+    } else {
+      final clamped = days.clamp(1, 14);
+      final untilDate =
+          dateOnly(DateTime.now()).add(Duration(days: clamped - 1));
+      final untilKey = formatDateKey(untilDate);
+      _globalPausedUntil = untilKey;
+      for (var i = 0; i < _habits.length; i++) {
+        if (!_habits[i].isArchived && _habits[i].deletedAt == null) {
+          _habits[i] = _habits[i].copyWith(
+            pausedUntil: untilKey,
+            updatedAt: nowUtc,
+          );
+        }
+      }
+    }
+
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    if (_globalPausedUntil == null) {
+      await prefs.remove(_kGlobalPausedUntilKey);
+    } else {
+      await prefs.setString(_kGlobalPausedUntilKey, _globalPausedUntil!);
+    }
+    await _persistHabits();
+    _syncNotifications();
+    _markDirtyAndScheduleSync();
+  }
+
+  /// Toggle per-habit Rest / Pause Mode (`days == 0` resumes immediately).
+  Future<void> setHabitRestMode(String habitId, {required int days}) async {
+    final idx = _habits.indexWhere((h) => h.id == habitId);
+    if (idx == -1) return;
+    final nowUtc = DateTime.now().toUtc();
+    if (days <= 0) {
+      _habits[idx] = _habits[idx].copyWith(
+        clearPausedUntil: true,
+        updatedAt: nowUtc,
+      );
+    } else {
+      final untilDate =
+          dateOnly(DateTime.now()).add(Duration(days: days.clamp(1, 14) - 1));
+      _habits[idx] = _habits[idx].copyWith(
+        pausedUntil: formatDateKey(untilDate),
+        updatedAt: nowUtc,
+      );
+    }
+    notifyListeners();
+    await _persistHabits();
+    _syncNotifications();
+    _markDirtyAndScheduleSync();
+  }
+
+  Future<void> setAnalyticsOptIn(bool enabled) async {
+    if (_analyticsOptIn == enabled) return;
+    _analyticsOptIn = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAnalyticsOptInKey, enabled);
   }
 
   Future<void> completeOnboarding(List<StarterHabitTemplate> selected) async {
@@ -258,6 +453,7 @@ class HabitStore extends ChangeNotifier {
           unit: tpl.unit,
           category: tpl.category,
           reminderTime: tpl.defaultReminder,
+          quitStartedAt: tpl.habitMode == HabitMode.quit ? now : null,
           sortOrder: i,
           createdAt: now,
           updatedAt: now,
@@ -270,7 +466,7 @@ class HabitStore extends ChangeNotifier {
     await prefs.setBool(_kOnboardedKey, true);
     await _persistHabits();
     _syncNotifications();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
   }
 
   void _syncNotifications() {
@@ -279,6 +475,7 @@ class HabitStore extends ChangeNotifier {
         _habits,
         smartDigestEnabled: _smartDigestEnabled,
         smartDigestTime: _smartDigestTime,
+        globalRestActive: isGlobalRestModeActive,
       ),
     );
   }
@@ -333,12 +530,14 @@ class HabitStore extends ChangeNotifier {
       }
 
       if (androidChanged && !iosChanged) {
+        await _reconcileStreakShields();
         if (!wasPerfectToday && isTodayPerfect) {
           _celebrationCounter++;
+          _playCelebratoryHapticPulse();
         }
         notifyListeners();
         _syncNotifications();
-        _scheduleSync();
+        _markDirtyAndScheduleSync();
       } else if (!iosChanged) {
         notifyListeners();
       }
@@ -352,6 +551,13 @@ class HabitStore extends ChangeNotifier {
     } catch (e) {
       debugPrint('syncFromHomeWidget error: $e');
     }
+  }
+
+  void _playCelebratoryHapticPulse() {
+    HapticFeedback.mediumImpact();
+    Future<void>.delayed(const Duration(milliseconds: 110), () {
+      HapticFeedback.heavyImpact();
+    });
   }
 
   Future<void> _persistHabits() async {
@@ -471,7 +677,7 @@ class HabitStore extends ChangeNotifier {
     required String name,
     String description = '',
     String icon = 'bolt',
-    String colorHex = '#FF6B4A',
+    String colorHex = '#8B5CF6',
     TrackingType trackingType = TrackingType.boolean,
     HabitMode habitMode = HabitMode.build,
     double targetValue = 1.0,
@@ -481,6 +687,7 @@ class HabitStore extends ChangeNotifier {
     List<int> frequencyDays = const [1, 2, 3, 4, 5, 6, 7],
     String category = 'General',
     String? reminderTime,
+    String? healthMetric,
   }) async {
     final now = DateTime.now().toUtc();
     final habit = Habit(
@@ -498,6 +705,8 @@ class HabitStore extends ChangeNotifier {
       frequencyDays: frequencyDays,
       category: _clampLen(category.trim(), 48),
       reminderTime: reminderTime,
+      quitStartedAt: habitMode == HabitMode.quit ? now : null,
+      healthMetric: healthMetric,
       sortOrder: allActiveHabits.length,
       createdAt: now,
       updatedAt: now,
@@ -506,7 +715,7 @@ class HabitStore extends ChangeNotifier {
     notifyListeners();
     await _persistHabits();
     _syncNotifications();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
     return habit;
   }
 
@@ -517,7 +726,7 @@ class HabitStore extends ChangeNotifier {
     notifyListeners();
     await _persistHabits();
     _syncNotifications();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
   }
 
   Future<void> toggleArchive(String habitId) async {
@@ -531,7 +740,7 @@ class HabitStore extends ChangeNotifier {
     notifyListeners();
     await _persistHabits();
     _syncNotifications();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
   }
 
   Future<void> deleteHabit(String habitId) async {
@@ -542,7 +751,7 @@ class HabitStore extends ChangeNotifier {
     notifyListeners();
     await _persistHabits();
     _syncNotifications();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
   }
 
   Future<void> reorderActiveHabits(int oldIndex, int newIndex) async {
@@ -562,7 +771,7 @@ class HabitStore extends ChangeNotifier {
     }
     notifyListeners();
     await _persistHabits();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
   }
 
   Future<void> quickAction(String habitId, {DateTime? date}) async {
@@ -573,12 +782,19 @@ class HabitStore extends ChangeNotifier {
     final currentVal = habit.valueForDate(targetDate);
 
     if (habit.isQuit) {
-      await setEntry(
-        habitId: habitId,
-        date: targetDate,
-        value: currentVal >= 1.0 ? 0.0 : 1.0,
-        keepExistingNote: true,
-      );
+      // Toggle explicit Verified Clean Day (never logs an accidental slip!)
+      final alreadyVerified = habit.isVerifiedCleanOn(targetDate);
+      if (alreadyVerified && targetDate == dateOnly(DateTime.now())) {
+        await clearEntry(habitId: habitId, date: targetDate);
+      } else {
+        await setEntry(
+          habitId: habitId,
+          date: targetDate,
+          value: 0.0,
+          entryKind: EntryKind.progress,
+          keepExistingNote: true,
+        );
+      }
       return;
     }
 
@@ -614,10 +830,37 @@ class HabitStore extends ChangeNotifier {
     }
   }
 
+  Future<void> clearEntry({
+    required String habitId,
+    required DateTime date,
+  }) async {
+    final idx = _habits.indexWhere((h) => h.id == habitId);
+    if (idx == -1) return;
+    final habit = _habits[idx];
+    final key = formatDateKey(dateOnly(date));
+    if (!habit.entries.containsKey(key)) return;
+
+    final now = DateTime.now().toUtc();
+    final newEntries = Map<String, HabitEntry>.from(habit.entries);
+    final existing = newEntries[key]!;
+    newEntries[key] = existing.copyWith(
+      value: 0.0,
+      deletedAt: now,
+      updatedAt: now,
+    );
+    _habits[idx] = habit.copyWith(entries: newEntries, updatedAt: now);
+    notifyListeners();
+    await _persistHabits();
+    _syncNotifications();
+    _markDirtyAndScheduleSync();
+  }
+
   Future<void> setEntry({
     required String habitId,
     required DateTime date,
     required double value,
+    EntryKind entryKind = EntryKind.progress,
+    String? triggerTag,
     String? note,
     bool keepExistingNote = false,
   }) async {
@@ -626,7 +869,8 @@ class HabitStore extends ChangeNotifier {
 
     final wasPerfectToday = isTodayPerfect;
     final habit = _habits[idx];
-    final key = formatDateKey(dateOnly(date));
+    final normalizedDate = dateOnly(date);
+    final key = formatDateKey(normalizedDate);
     final now = DateTime.now().toUtc();
     final existing = habit.entries[key];
     final trimmedNote = note?.trim();
@@ -636,29 +880,78 @@ class HabitStore extends ChangeNotifier {
             ? null
             : _clampLen(trimmedNote, 2000));
 
+    // Resolve entryKind cleanly for Quit habits
+    var resolvedKind = entryKind;
+    if (habit.isQuit && entryKind == EntryKind.progress && value >= 1.0) {
+      resolvedKind = EntryKind.slip;
+    }
+
     final newEntries = Map<String, HabitEntry>.from(habit.entries);
     newEntries[key] = HabitEntry(
       id: existing?.id ?? '${habitId}_$key',
       habitId: habitId,
       date: key,
       value: value < 0 ? 0.0 : value,
+      entryKind: resolvedKind,
+      triggerTag: triggerTag ?? (keepExistingNote ? existing?.triggerTag : null),
       note: finalNote,
+      deletedAt: null,
       updatedAt: now,
     );
 
-    _habits[idx] = habit.copyWith(entries: newEntries, updatedAt: now);
+    DateTime? updatedLastSlip = habit.lastSlipAt;
+    if (habit.isQuit && resolvedKind == EntryKind.slip) {
+      final isToday = normalizedDate == dateOnly(DateTime.now());
+      final slipMoment = isToday
+          ? now
+          : DateTime(
+              normalizedDate.year,
+              normalizedDate.month,
+              normalizedDate.day,
+              23,
+              59,
+            ).toUtc();
+      if (updatedLastSlip == null || slipMoment.isAfter(updatedLastSlip)) {
+        updatedLastSlip = slipMoment;
+      }
+    }
 
+    _habits[idx] = habit.copyWith(
+      entries: newEntries,
+      lastSlipAt: updatedLastSlip,
+      updatedAt: now,
+    );
+
+    await _reconcileStreakShields();
+
+    final updatedHabit = _habits[idx];
+    final isToday = normalizedDate == dateOnly(DateTime.now());
+    final completedTodayNow = updatedHabit.isCompletedOn(normalizedDate);
+
+    // Auto-cancel today's pending alarm the moment this habit reaches 100% today!
+    if (isToday && completedTodayNow) {
+      unawaited(
+        NotificationService.instance.cancelHabitTodayNotification(habitId),
+      );
+    }
+
+    // Harmonic ascending haptics
     if (!wasPerfectToday && isTodayPerfect) {
       _celebrationCounter++;
+      _playCelebratoryHapticPulse();
+    } else if (completedTodayNow) {
+      HapticFeedback.mediumImpact();
+    } else {
+      HapticFeedback.lightImpact();
     }
 
     notifyListeners();
     await _persistHabits();
     _syncNotifications();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
   }
 
-  // ── Cloud Auth & Sync ─────────────────────────────────────────────────────
+  // ── Cloud Auth, Jittered Delta Sync & Account Lifecycle ───────────────────
 
   Future<void> register({
     required String email,
@@ -668,7 +961,7 @@ class HabitStore extends ChangeNotifier {
     final session =
         await _api.register(email: email, password: password, name: name);
     await _saveSession(session);
-    await syncNow();
+    await syncNow(forceFullUpload: true);
   }
 
   Future<void> login({
@@ -677,13 +970,45 @@ class HabitStore extends ChangeNotifier {
   }) async {
     final session = await _api.login(email: email, password: password);
     await _saveSession(session);
-    await syncNow();
+    await syncNow(forceFullUpload: true);
   }
 
   Future<void> loginWithFirebaseToken(String idToken) async {
     final session = await _api.loginWithFirebase(idToken);
     await _saveSession(session);
-    await syncNow();
+    await syncNow(forceFullUpload: true);
+  }
+
+  Future<String?> requestPasswordReset(String email) =>
+      _api.requestPasswordReset(email);
+
+  Future<void> confirmPasswordReset({
+    required String email,
+    required String resetToken,
+    required String newPassword,
+  }) =>
+      _api.confirmPasswordReset(
+        email: email,
+        resetToken: resetToken,
+        newPassword: newPassword,
+      );
+
+  /// Permanently deletes the user's cloud account + server rows while keeping
+  /// offline device habits safe (or clearing auth session).
+  Future<void> deleteCloudAccount() async {
+    if (!isSignedIn || _accessToken == null) return;
+    try {
+      await _api.deleteAccount(_accessToken!);
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 && _refreshToken != null) {
+        final refreshed = await _api.refresh(_refreshToken!);
+        await _saveSession(refreshed);
+        await _api.deleteAccount(_accessToken!);
+      } else {
+        rethrow;
+      }
+    }
+    await signOut();
   }
 
   Future<void> _saveSession(AuthSession session) async {
@@ -701,10 +1026,13 @@ class HabitStore extends ChangeNotifier {
 
   Future<void> signOut() async {
     _syncDebounce?.cancel();
+    _jitteredBgTimer?.cancel();
     _accessToken = null;
     _refreshToken = null;
     _user = null;
     _lastSyncedAt = null;
+    _syncCursor = null;
+    _dirtySince = null;
     _syncStatus = SyncStatus.offline;
     _syncError = null;
     notifyListeners();
@@ -714,19 +1042,44 @@ class HabitStore extends ChangeNotifier {
     await prefs.remove(_kRefreshTokenKey);
     await prefs.remove(_kUserKey);
     await prefs.remove(_kLastSyncKey);
+    await prefs.remove(_kSyncCursorKey);
+    await prefs.remove(_kDirtyPayloadSinceKey);
   }
 
   Future<bool> checkServerHealth() => _api.checkHealth();
 
-  void _scheduleSync() {
+  /// Coalesces rapid foreground check-in taps with a 5-second debounce so
+  /// 1M+ devices never hammer `/api/v1/sync` per tap or on `:00` alarm boundaries.
+  void _markDirtyAndScheduleSync() {
+    _dirtySince ??= DateTime.now().toUtc().subtract(const Duration(seconds: 2));
+    SharedPreferences.getInstance().then((prefs) {
+      if (_dirtySince != null) {
+        prefs.setString(_kDirtyPayloadSinceKey, _dirtySince!.toIso8601String());
+      }
+    });
+
     if (!isSignedIn) return;
     _syncDebounce?.cancel();
-    _syncDebounce = Timer(const Duration(seconds: 3), () {
+    _syncDebounce = Timer(const Duration(seconds: 5), () {
       unawaited(syncNow(silent: true));
     });
   }
 
-  Future<void> syncNow({bool silent = false}) async {
+  /// Adds 0–180s random jitter on cold boot / background resume syncs to prevent
+  /// top-of-hour thundering herds across millions of devices.
+  void scheduleJitteredBackgroundSync() {
+    if (!isSignedIn) return;
+    _jitteredBgTimer?.cancel();
+    final jitterSeconds = Random().nextInt(181); // 0..180s
+    _jitteredBgTimer = Timer(Duration(seconds: jitterSeconds), () {
+      unawaited(syncNow(silent: true));
+    });
+  }
+
+  Future<void> syncNow({
+    bool silent = false,
+    bool forceFullUpload = false,
+  }) async {
     if (!isSignedIn || _accessToken == null) return;
     _syncDebounce?.cancel();
     _syncStatus = SyncStatus.syncing;
@@ -734,36 +1087,89 @@ class HabitStore extends ChangeNotifier {
     notifyListeners();
 
     try {
-      SyncResult result;
-      try {
-        result = await _api.sync(
-          accessToken: _accessToken!,
-          habits: _habits,
-          lastSyncedAt: _lastSyncedAt,
-        );
-      } on ApiException catch (e) {
-        if (e.statusCode == 401 && _refreshToken != null) {
-          final refreshed = await _api.refresh(_refreshToken!);
-          await _saveSession(refreshed);
-          result = await _api.sync(
-            accessToken: _accessToken!,
-            habits: _habits,
-            lastSyncedAt: _lastSyncedAt,
-          );
-        } else {
-          rethrow;
+      final sendFull = forceFullUpload || _syncCursor == null;
+      final threshold =
+          _dirtySince ?? _lastSyncedAt?.subtract(const Duration(minutes: 2));
+
+      final upsertedHabits = sendFull || threshold == null
+          ? List<Habit>.from(_habits)
+          : _habits.where((h) => !h.updatedAt.isBefore(threshold)).toList();
+
+      final upsertedEntries = <HabitEntry>[];
+      for (final h in _habits) {
+        for (final e in h.entries.values) {
+          if (sendFull || threshold == null || !e.updatedAt.isBefore(threshold)) {
+            upsertedEntries.add(e);
+          }
         }
       }
 
-      _habits
-        ..clear()
-        ..addAll(result.habits);
-      _lastSyncedAt = result.serverTime;
+      final deletedIds = _habits
+          .where((h) => h.deletedAt != null)
+          .map((h) => h.id)
+          .toList();
+
+      final syncStartMoment = DateTime.now().toUtc();
+      String? activeCursor = sendFull ? null : _syncCursor;
+      var pageLoops = 0;
+
+      do {
+        SyncResult result;
+        try {
+          result = await _api.sync(
+            accessToken: _accessToken!,
+            upsertedHabits: pageLoops == 0 ? upsertedHabits : const [],
+            upsertedEntries: pageLoops == 0 ? upsertedEntries : const [],
+            deletedHabitIds: pageLoops == 0 ? deletedIds : const [],
+            cursor: activeCursor,
+            lastSyncedAt: _lastSyncedAt,
+          );
+        } on ApiException catch (e) {
+          if (e.statusCode == 401 && _refreshToken != null) {
+            final refreshed = await _api.refresh(_refreshToken!);
+            await _saveSession(refreshed);
+            result = await _api.sync(
+              accessToken: _accessToken!,
+              upsertedHabits: pageLoops == 0 ? upsertedHabits : const [],
+              upsertedEntries: pageLoops == 0 ? upsertedEntries : const [],
+              deletedHabitIds: pageLoops == 0 ? deletedIds : const [],
+              cursor: activeCursor,
+              lastSyncedAt: _lastSyncedAt,
+            );
+          } else {
+            rethrow;
+          }
+        }
+
+        if (result.isDelta) {
+          _applyDeltaMerge(result.habits, result.entries);
+          activeCursor = result.nextCursor;
+          _syncCursor = result.nextCursor;
+        } else {
+          // Legacy v1 full-state server response compatibility
+          _habits
+            ..clear()
+            ..addAll(result.habits);
+        }
+
+        _lastSyncedAt = result.serverTime;
+        pageLoops++;
+        if (!result.hasMore || pageLoops >= 10) break;
+      } while (true);
+
+      _dirtySince = null;
       _syncStatus = SyncStatus.synced;
       await _persistHabits();
       _syncNotifications();
+
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kLastSyncKey, _lastSyncedAt!.toIso8601String());
+      if (_syncCursor != null) {
+        await prefs.setString(_kSyncCursorKey, _syncCursor!);
+      }
+      if (_dirtySince == null || _dirtySince!.isBefore(syncStartMoment)) {
+        await prefs.remove(_kDirtyPayloadSinceKey);
+      }
     } catch (e) {
       _syncStatus = SyncStatus.error;
       _syncError = e.toString();
@@ -773,12 +1179,59 @@ class HabitStore extends ChangeNotifier {
     }
   }
 
-  // ── Backup Export / Import ────────────────────────────────────────────────
+  void _applyDeltaMerge(List<Habit> deltaHabits, List<HabitEntry> deltaEntries) {
+    final byId = {for (final h in _habits) h.id: h};
+
+    for (final incoming in deltaHabits) {
+      final local = byId[incoming.id];
+      if (local == null) {
+        byId[incoming.id] = incoming;
+      } else {
+        // Preserve existing entries map when delta habit header doesn't embed full entries
+        final mergedEntries = Map<String, HabitEntry>.from(local.entries);
+        for (final e in incoming.entries.values) {
+          final existingE = mergedEntries[e.date];
+          if (existingE == null || !e.updatedAt.isBefore(existingE.updatedAt)) {
+            mergedEntries[e.date] = e;
+          }
+        }
+        if (!incoming.updatedAt.isBefore(local.updatedAt) ||
+            incoming.syncSeq >= local.syncSeq) {
+          byId[incoming.id] = incoming.copyWith(entries: mergedEntries);
+        } else {
+          byId[incoming.id] = local.copyWith(entries: mergedEntries);
+        }
+      }
+    }
+
+    for (final e in deltaEntries) {
+      final target = byId[e.habitId];
+      if (target == null) continue;
+      final mergedEntries = Map<String, HabitEntry>.from(target.entries);
+      final existingE = mergedEntries[e.date];
+      if (existingE == null ||
+          !e.updatedAt.isBefore(existingE.updatedAt) ||
+          e.syncSeq >= existingE.syncSeq) {
+        if (e.deletedAt != null) {
+          mergedEntries.remove(e.date);
+        } else {
+          mergedEntries[e.date] = e;
+        }
+        byId[e.habitId] = target.copyWith(entries: mergedEntries);
+      }
+    }
+
+    _habits
+      ..clear()
+      ..addAll(byId.values);
+  }
+
+  // ── Backup & Competitor Export / Import (To-Done JSON, HabitKit JSON, Loop CSV) ──
 
   String exportBackupJson() {
     return const JsonEncoder.withIndent('  ').convert({
       'app': 'To-Done',
-      'version': 1,
+      'version': 2,
       'exported_at': DateTime.now().toUtc().toIso8601String(),
       'habits': _habits
           .where((h) => h.deletedAt == null)
@@ -787,30 +1240,95 @@ class HabitStore extends ChangeNotifier {
     });
   }
 
-  Future<int> importBackupJson(String rawJson) async {
-    final decoded = jsonDecode(rawJson);
-    final rawList =
-        decoded is Map<String, dynamic> ? decoded['habits'] : decoded;
-    if (rawList is! List) {
-      throw const FormatException('Invalid backup JSON format');
+  /// Auto-detects To-Done JSON, HabitKit JSON, and Loop Habit Tracker CSV,
+  /// automatically merging duplicate habits by ID or normalized name.
+  Future<int> importBackupJson(String rawInput) async {
+    final parsedHabits = UniversalImportService.parseAnyFormat(rawInput);
+    if (parsedHabits.isEmpty) {
+      throw const FormatException('No habits found in backup.');
     }
 
-    final existingById = {for (final h in _habits) h.id: h};
+    final byId = {for (final h in _habits) h.id: h};
+    final idByNormalizedName = <String, String>{
+      for (final h in _habits)
+        if (h.deletedAt == null) h.name.trim().toLowerCase(): h.id,
+    };
+
     var count = 0;
-    for (final item in rawList) {
-      if (item is Map<String, dynamic>) {
-        final imported = Habit.fromJson(item);
-        existingById[imported.id] = imported;
-        count++;
+    final now = DateTime.now().toUtc();
+
+    for (final imported in parsedHabits) {
+      final normName = imported.name.trim().toLowerCase();
+      final matchedId = byId.containsKey(imported.id)
+          ? imported.id
+          : idByNormalizedName[normName];
+
+      if (matchedId != null && byId.containsKey(matchedId)) {
+        // Merge imported entries into existing habit without losing history
+        final existing = byId[matchedId]!;
+        final mergedEntries = Map<String, HabitEntry>.from(existing.entries);
+        for (final entry in imported.entries.values) {
+          final cur = mergedEntries[entry.date];
+          if (cur == null || entry.value > cur.value) {
+            mergedEntries[entry.date] = HabitEntry(
+              id: '${matchedId}_${entry.date}',
+              habitId: matchedId,
+              date: entry.date,
+              value: entry.value,
+              entryKind: entry.entryKind,
+              triggerTag: entry.triggerTag,
+              note: entry.note ?? cur?.note,
+              updatedAt: now,
+            );
+          }
+        }
+        final earliestCreated = imported.createdAt.isBefore(existing.createdAt)
+            ? imported.createdAt
+            : existing.createdAt;
+        byId[matchedId] = Habit(
+          id: existing.id,
+          name: existing.name,
+          description: existing.description.isNotEmpty
+              ? existing.description
+              : imported.description,
+          icon: existing.icon,
+          colorHex: existing.colorHex,
+          trackingType: existing.trackingType,
+          habitMode: existing.habitMode,
+          targetValue: existing.targetValue,
+          unit: existing.unit,
+          frequencyType: existing.frequencyType,
+          frequencyTarget: existing.frequencyTarget,
+          frequencyDays: existing.frequencyDays,
+          category: existing.category,
+          reminderTime: existing.reminderTime,
+          quitStartedAt: existing.quitStartedAt,
+          lastSlipAt: existing.lastSlipAt,
+          streakShields: existing.streakShields,
+          lastShieldMilestone: existing.lastShieldMilestone,
+          pausedUntil: existing.pausedUntil,
+          healthMetric: existing.healthMetric,
+          sortOrder: existing.sortOrder,
+          isArchived: false,
+          createdAt: earliestCreated,
+          updatedAt: now,
+          entries: mergedEntries,
+        );
+      } else {
+        byId[imported.id] = imported.copyWith(updatedAt: now);
+        idByNormalizedName[normName] = imported.id;
       }
+      count++;
     }
+
     _habits
       ..clear()
-      ..addAll(existingById.values);
+      ..addAll(byId.values);
+    await _reconcileStreakShields();
     notifyListeners();
     await _persistHabits();
     _syncNotifications();
-    _scheduleSync();
+    _markDirtyAndScheduleSync();
     return count;
   }
 

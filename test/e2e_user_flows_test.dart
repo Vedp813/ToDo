@@ -154,7 +154,7 @@ void main() {
       expect(find.text('Morning Meditation'), findsOneWidget);
       expect(find.text('0 of 1 habits completed today'), findsOneWidget);
 
-      // 2. Create a Quit Bad Habit
+      // 2. Create a Quit Bad Habit (starts with live clean timer, NOT premature auto-completion!)
       await tester.tap(find.byTooltip('New Habit'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Quit Bad Habit'));
@@ -164,7 +164,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('No Sugar'), findsOneWidget);
       expect(find.text('QUIT'), findsOneWidget);
-      expect(find.text('1 of 2 habits completed today'), findsOneWidget);
+      expect(find.text('Urge?'), findsOneWidget);
+      expect(find.text('0 of 2 habits completed today'), findsOneWidget);
 
       // 3. Create a Measurement Habit
       await tester.tap(find.byTooltip('New Habit'));
@@ -179,9 +180,21 @@ void main() {
       // 4. Complete Morning Meditation (Yes/No quick tap)
       await tester.tap(find.byIcon(Icons.check_rounded).first);
       await tester.pumpAndSettle();
+      expect(find.text('1 of 3 habits completed today'), findsOneWidget);
+
+      // 5. Explicitly verify No Sugar as Clean Today via Quick Log Sheet
+      await tester.ensureVisible(find.byIcon(Icons.shield_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.shield_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Verified Clean'), findsOneWidget);
+      await tester.tap(find.text('Verified Clean'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save Entry'));
+      await tester.pumpAndSettle();
       expect(find.text('2 of 3 habits completed today'), findsOneWidget);
 
-      // 5. Scroll to Evening Run and log via Measurement Quick Log Sheet + Daily Note -> unlocks Perfect Day!
+      // 6. Scroll to Evening Run and log via Measurement Quick Log Sheet + Daily Note -> unlocks Perfect Day!
       final dashboardScroll = find.byType(Scrollable).first;
       await tester.drag(dashboardScroll, const Offset(0, -240));
       await tester.pumpAndSettle();
@@ -205,13 +218,16 @@ void main() {
 
       expect(find.textContaining('Perfect day unlocked!'), findsOneWidget);
 
-      // 6. Test Quit Habit slip logging
+      // 7. Test Quit Habit slip logging with trigger tag
       await tester.ensureVisible(find.byIcon(Icons.shield_rounded));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.shield_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Logged Slip'), findsOneWidget);
       await tester.tap(find.text('Logged Slip'));
+      await tester.pumpAndSettle();
+      expect(find.text('Stress'), findsOneWidget);
+      await tester.tap(find.text('Stress'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save Entry'));
       await tester.pumpAndSettle();
@@ -380,7 +396,7 @@ void main() {
       expect(find.text('Export Local Backup'), findsOneWidget);
       expect(find.text('Import Local Backup'), findsOneWidget);
 
-      // Open Auth Screen & validate form guards
+      // Open Auth Screen & validate inline Name-before-Email form guards + Forgot Password
       await tester.tap(find.text('Sign In / Create Account'));
       await tester.pumpAndSettle();
       expect(find.text('Create Account & Back Up'), findsOneWidget);
@@ -388,8 +404,10 @@ void main() {
       await tester.enterText(find.byType(TextField).at(1), 'not-an-email');
       await tester.tap(find.text('Create Account & Back Up'));
       await tester.pumpAndSettle();
+      expect(find.text('Please enter your name'), findsOneWidget);
       expect(find.text('Please enter a valid email address'), findsOneWidget);
 
+      await tester.enterText(find.byType(TextField).at(0), 'Alex');
       await tester.enterText(find.byType(TextField).at(1), 'alex@example.com');
       await tester.enterText(find.byType(TextField).at(2), '123');
       await tester.tap(find.text('Create Account & Back Up'));
@@ -402,6 +420,7 @@ void main() {
       await tester.tap(find.text('Sign In'));
       await tester.pumpAndSettle();
       expect(find.text('Sign In & Sync'), findsOneWidget);
+      expect(find.text('Forgot Password?'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
 

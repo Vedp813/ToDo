@@ -32,13 +32,21 @@ class AuthSession {
 
 class SyncResult {
   final DateTime serverTime;
+  final String? nextCursor;
+  final bool hasMore;
+  final bool isDelta;
   final List<Habit> habits;
+  final List<HabitEntry> entries;
   final int mergedHabitsCount;
   final int mergedEntriesCount;
 
   const SyncResult({
     required this.serverTime,
+    this.nextCursor,
+    this.hasMore = false,
+    this.isDelta = false,
     required this.habits,
+    this.entries = const [],
     required this.mergedHabitsCount,
     required this.mergedEntriesCount,
   });
@@ -156,27 +164,80 @@ class ApiClient {
     return AuthSession.fromJson(data);
   }
 
+  /// Requests a password reset code/token for [email].
+  Future<String?> requestPasswordReset(String email) async {
+    final resp = await http
+        .post(
+          _uri('/auth/forgot-password'),
+          headers: _headers(),
+          body: jsonEncode({'email': email.trim()}),
+        )
+        .timeout(const Duration(seconds: 40));
+    final data = _parseResponse(resp);
+    if (data is Map<String, dynamic>) {
+      return data['reset_token'] as String?;
+    }
+    return null;
+  }
+
+  /// Completes password reset using [resetToken] and [newPassword].
+  Future<void> confirmPasswordReset({
+    required String email,
+    required String resetToken,
+    required String newPassword,
+  }) async {
+    final resp = await http
+        .post(
+          _uri('/auth/reset-password'),
+          headers: _headers(),
+          body: jsonEncode({
+            'email': email.trim(),
+            'reset_token': resetToken.trim(),
+            'new_password': newPassword,
+          }),
+        )
+        .timeout(const Duration(seconds: 40));
+    _parseResponse(resp);
+  }
+
+  /// Permanently deletes the authenticated user's cloud account, habits, and entries
+  /// (Google Play Store Account Deletion policy compliance).
+  Future<void> deleteAccount(String accessToken) async {
+    final resp = await http
+        .delete(
+          _uri('/auth/account'),
+          headers: _headers(token: accessToken),
+        )
+        .timeout(const Duration(seconds: 45));
+    _parseResponse(resp);
+  }
+
+  /// Incremental cursor-based delta sync (`POST /api/v1/sync`):
+  /// Sends only habits & entries dirtied since [lastSyncedAt] (or all on initial cursor==null),
+  /// while remaining seamlessly compatible with v1 servers that haven't deployed delta cursors yet.
   Future<SyncResult> sync({
     required String accessToken,
-    required List<Habit> habits,
+    required List<Habit> upsertedHabits,
+    required List<HabitEntry> upsertedEntries,
+    List<String> deletedHabitIds = const [],
+    String? cursor,
     DateTime? lastSyncedAt,
   }) async {
     final habitsPayload =
-        habits.map((h) => h.toJson(includeEntries: false)).toList();
-    final entriesPayload = <Map<String, dynamic>>[];
-    for (final h in habits) {
-      for (final e in h.entries.values) {
-        entriesPayload.add(e.toJson());
-      }
-    }
+        upsertedHabits.map((h) => h.toJson(includeEntries: false)).toList();
+    final entriesPayload = upsertedEntries.map((e) => e.toJson()).toList();
 
     final resp = await http
         .post(
           _uri('/sync'),
           headers: _headers(token: accessToken),
           body: jsonEncode({
+            'cursor': ?cursor,
             'habits': habitsPayload,
             'entries': entriesPayload,
+            'upserted_habits': habitsPayload,
+            'upserted_entries': entriesPayload,
+            'deleted_ids': deletedHabitIds,
             if (lastSyncedAt != null)
               'last_synced_at': lastSyncedAt.toUtc().toIso8601String(),
           }),
@@ -190,9 +251,21 @@ class ApiClient {
         .map(Habit.fromJson)
         .toList();
 
+    final rawEntries = (data['entries'] as List?) ?? const [];
+    final serverEntries = rawEntries
+        .whereType<Map<String, dynamic>>()
+        .map(HabitEntry.fromJson)
+        .toList();
+
+    final nextCursor = data['next_cursor']?.toString();
+
     return SyncResult(
       serverTime: DateTime.parse(data['server_time'] as String).toUtc(),
+      nextCursor: nextCursor,
+      hasMore: (data['has_more'] as bool?) ?? false,
+      isDelta: data.containsKey('next_cursor'),
       habits: serverHabits,
+      entries: serverEntries,
       mergedHabitsCount: (data['merged_habits_count'] as num?)?.toInt() ?? 0,
       mergedEntriesCount: (data['merged_entries_count'] as num?)?.toInt() ?? 0,
     );

@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/habit.dart';
+import 'home_widget_service.dart';
 
 enum NotificationTone { momentum, rescue, partial, steady }
 
@@ -21,22 +24,27 @@ class SmartNotificationCopy {
 
 class TestNotificationResult {
   final bool granted;
+  final bool exactAlarmsPermitted;
   final SmartNotificationCopy preview;
 
   const TestNotificationResult({
     required this.granted,
+    this.exactAlarmsPermitted = true,
     required this.preview,
   });
 }
 
-/// Manages 100% on-device adaptive iOS & Android habit reminder notifications.
-///
-/// Schedules a rolling multi-day window of behavior-aware local notifications:
-/// - Regular / streak habits receive motivating momentum nudges.
-/// - Irregular / neglected habits receive warm, zero-guilt rescue nudges.
-/// - Completed-today build habits automatically skip today's reminder.
-/// - Specific-days schedules only fire on scheduled weekdays.
-/// - Optional Smart Daily Coach digest highlights both an active streak and a neglected task.
+/// Top-level background callback for Android/iOS Notification Action buttons
+/// ("✓ Mark Done" and "Snooze 30m") when tapped while the app is closed.
+@pragma('vm:entry-point')
+Future<void> notificationTapBackground(NotificationResponse response) async {
+  await NotificationService.handleNotificationResponse(response, isBackground: true);
+}
+
+/// Manages 100% on-device adaptive iOS & Android habit reminder notifications
+/// with Exact Alarm scheduling (`window=0` via `exactAllowWhileIdle`), monochrome
+/// status-bar vector icon (`@drawable/ic_stat_todone`), interactive `"✓ Mark Done"`
+/// & `"Snooze 30m"` action buttons, and instant completion auto-cancellation.
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -47,15 +55,23 @@ class NotificationService {
   bool _initialized = false;
   bool _supported = true;
 
+  /// Optional foreground listener wired by HabitStore so tapping "✓ Mark Done"
+  /// updates live UI state immediately when the app is in memory.
+  Future<void> Function(String habitId)? onForegroundMarkDone;
+
   static const _channelId = 'todone_daily_reminders';
   static const _channelName = 'To-Done Smart Reminders';
   static const _channelDesc =
-      'Behavior-aware local nudges tailored to your streaks and neglected habits.';
+      'Exact behavior-aware local nudges tailored to your streaks and neglected habits.';
+
+  static const String actionMarkDone = 'mark_done';
+  static const String actionSnooze30m = 'snooze_30m';
 
   static const int _maxSlotsPerHabit = 4;
-  static const int _maxTotalHabitSlots = 52; // Keeps total well under iOS 64 limit
+  static const int _maxTotalHabitSlots = 52;
   static const int _digestBaseId = 900000;
   static const int _digestSlots = 5;
+  static const int _snoozeBaseId = 950000;
   static const int _testNotifId = 999999;
 
   Future<void> init() async {
@@ -68,25 +84,87 @@ class NotificationService {
       tz_data.initializeTimeZones();
       _configureLocalTimezone();
 
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const darwinInit = DarwinInitializationSettings(
+      // Pure 1-bit white-on-transparent vector silhouette (@drawable/ic_stat_todone)
+      const androidInit = AndroidInitializationSettings('ic_stat_todone');
+      final darwinInit = DarwinInitializationSettings(
         requestAlertPermission: false,
         requestBadgePermission: false,
         requestSoundPermission: false,
+        notificationCategories: [
+          DarwinNotificationCategory(
+            'todone_habit_actions',
+            actions: [
+              DarwinNotificationAction.plain(
+                actionMarkDone,
+                '✓ Mark Done',
+              ),
+              DarwinNotificationAction.plain(
+                actionSnooze30m,
+                'Snooze 30m',
+              ),
+            ],
+          ),
+        ],
       );
 
-      const settings = InitializationSettings(
+      final settings = InitializationSettings(
         android: androidInit,
         iOS: darwinInit,
         macOS: darwinInit,
       );
 
-      await _plugin.initialize(settings);
+      await _plugin.initialize(
+        settings,
+        onDidReceiveNotificationResponse: (resp) {
+          handleNotificationResponse(resp, isBackground: false);
+        },
+        onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
+      );
       _initialized = true;
     } catch (e) {
-      // Gracefully disable in unit tests or unsupported desktop hosts.
       _supported = false;
       debugPrint('NotificationService init skipped: $e');
+    }
+  }
+
+  static Future<void> handleNotificationResponse(
+    NotificationResponse response, {
+    required bool isBackground,
+  }) async {
+    final actionId = response.actionId;
+    final payloadRaw = response.payload;
+    if (payloadRaw == null || payloadRaw.isEmpty) return;
+
+    Map<String, dynamic> payload;
+    try {
+      payload = jsonDecode(payloadRaw) as Map<String, dynamic>;
+    } catch (_) {
+      return;
+    }
+
+    final habitId = (payload['habitId'] ?? '').toString();
+    final title = (payload['title'] ?? 'To-Done Reminder').toString();
+    final body = (payload['body'] ?? 'Time to check in!').toString();
+
+    if (actionId == actionSnooze30m) {
+      await instance.scheduleSnooze(
+        habitId: habitId,
+        title: title,
+        body: body,
+        duration: const Duration(minutes: 30),
+      );
+      return;
+    }
+
+    if (actionId == actionMarkDone && habitId.isNotEmpty) {
+      if (!isBackground && instance.onForegroundMarkDone != null) {
+        await instance.onForegroundMarkDone!(habitId);
+        return;
+      }
+      // Background isolate persistence + HomeWidget sync
+      await homeWidgetBackgroundCallback(
+        Uri.parse('discipline://checkin?habitId=$habitId'),
+      );
     }
   }
 
@@ -107,6 +185,38 @@ class NotificationService {
       }
     }
     tz.setLocalLocation(offsetFallback ?? tz.UTC);
+  }
+
+  /// Checks whether Android 12–16 exact alarms (`SCHEDULE_EXACT_ALARM` -> `window=0`) are allowed.
+  Future<bool> canScheduleExactAlarms() async {
+    await init();
+    if (!_supported || !_initialized) return true;
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (android != null) {
+        final permitted = await android.canScheduleExactNotifications();
+        return permitted ?? true;
+      }
+    } catch (_) {}
+    return true;
+  }
+
+  /// Opens Android 14+ system Exact Alarms permission toggle if currently declined.
+  Future<bool> requestExactAlarmsPermission() async {
+    await init();
+    if (!_supported || !_initialized) return false;
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (android != null) {
+        final granted = await android.requestExactAlarmsPermission();
+        return granted ?? false;
+      }
+    } catch (e) {
+      debugPrint('Exact alarm permission request error: $e');
+    }
+    return true;
   }
 
   Future<bool> requestPermissions() async {
@@ -153,11 +263,38 @@ class NotificationService {
     return base * 10 + slot;
   }
 
+  /// Immediately cancels today's pending reminder slot for [habitId] when a habit
+  /// hits 100% completion for the day.
+  Future<void> cancelHabitTodayNotification(String habitId) async {
+    if (!_supported || !_initialized) return;
+    try {
+      await _plugin.cancel(_slotNotificationId(habitId, 0));
+    } catch (_) {}
+  }
+
+  /// Schedules a 30-minute snooze notification from a notification action tap.
+  Future<void> scheduleSnooze({
+    required String habitId,
+    required String title,
+    required String body,
+    Duration duration = const Duration(minutes: 30),
+  }) async {
+    await init();
+    if (!_supported || !_initialized) return;
+    final target = DateTime.now().add(duration);
+    final exactAllowed = await canScheduleExactAlarms();
+    final snoozeId = _snoozeBaseId + (habitId.hashCode & 0x7FFF);
+    await _scheduleOneShot(
+      id: snoozeId,
+      habitId: habitId,
+      title: title,
+      body: body,
+      localDateTime: target,
+      exactAllowed: exactAllowed,
+    );
+  }
+
   /// Generates adaptive notification copy for a single habit.
-  ///
-  /// [daysAhead] simulates how many days from [now] this scheduled notification
-  /// will fire assuming the user hasn't opened the app yet, so rolling schedules
-  /// stay context-aware even when completely offline.
   static SmartNotificationCopy buildHabitNotificationCopy(
     Habit habit, {
     DateTime? now,
@@ -178,7 +315,8 @@ class NotificationService {
       if (slippedToday && daysAhead == 0) {
         return SmartNotificationCopy(
           title: 'Reset gently: ${habit.name}',
-          body: 'One slip doesn\'t erase your progress. Tomorrow starts a fresh clean tile.',
+          body:
+              'One slip doesn\'t erase your progress. Tomorrow starts a fresh clean tile.',
           tone: NotificationTone.rescue,
         );
       }
@@ -186,7 +324,7 @@ class NotificationService {
       if (projectedClean >= 3) {
         return SmartNotificationCopy(
           title: '$projectedClean days clean: ${habit.name}',
-          body: 'Your streak is building real strength. Stay steady today.',
+          body: 'Your streak is building real strength. Verify today\'s clean day.',
           tone: NotificationTone.momentum,
         );
       }
@@ -194,7 +332,7 @@ class NotificationService {
         title: 'Stay strong: ${habit.name}',
         body: habit.description.isNotEmpty
             ? habit.description
-            : 'Keep your clean streak lit today.',
+            : 'Check in to verify your clean streak today.',
         tone: NotificationTone.steady,
       );
     }
@@ -214,12 +352,11 @@ class NotificationService {
       );
     }
 
-    // Estimate projected missed days if the user doesn't check in before this future slot
     final projectedMissed = doneToday
         ? (daysAhead > 1 ? daysAhead - 1 : 0)
         : (missed + daysAhead);
 
-    // 3. Regular / high-momentum habit (doing it consistently!)
+    // 3. Regular / high-momentum habit
     if ((streak >= 3 || (daysSinceCreated >= 5 && rate30 >= 70.0)) &&
         projectedMissed <= 1) {
       final displayStreak = streak >= 3 ? streak : (doneToday ? 1 : streak);
@@ -233,36 +370,41 @@ class NotificationService {
       if (displayStreak >= 3) {
         return SmartNotificationCopy(
           title: 'Protect your ${displayStreak}d streak: ${habit.name}',
-          body: 'You\'ve been super consistent with ${habit.name}. Light up today\'s tile!',
+          body:
+              'You\'ve been super consistent with ${habit.name}. Light up today\'s tile!',
           tone: NotificationTone.momentum,
         );
       }
       return SmartNotificationCopy(
         title: 'Keep the rhythm: ${habit.name}',
-        body: '${rate30.round()}% consistency lately — keep your momentum rolling today.',
+        body:
+            '${rate30.round()}% consistency lately — keep your momentum rolling today.',
         tone: NotificationTone.momentum,
       );
     }
 
-    // 4. Irregular / neglected habit (haven't done it regularly or missed 2+ days)
+    // 4. Irregular / neglected habit
     if (projectedMissed >= 5) {
       return SmartNotificationCopy(
         title: 'Fresh start with ${habit.name}',
-        body: 'It\'s been $projectedMissed days — no guilt. Do a tiny 2-minute version today.',
+        body:
+            'It\'s been $projectedMissed days — no guilt. Do a tiny 2-minute version today.',
         tone: NotificationTone.rescue,
       );
     }
     if (projectedMissed >= 2) {
       return SmartNotificationCopy(
         title: 'Gentle nudge: ${habit.name}',
-        body: 'You haven\'t logged ${habit.name} for $projectedMissed days. One small win restarts it.',
+        body:
+            'You haven\'t logged ${habit.name} for $projectedMissed days. One small win restarts it.',
         tone: NotificationTone.rescue,
       );
     }
     if (daysSinceCreated >= 4 && rate30 < 40.0) {
       return SmartNotificationCopy(
         title: 'Small step for ${habit.name}',
-        body: 'This one\'s been tricky lately — aim for the easiest version today.',
+        body:
+            'This one\'s been tricky lately — aim for the easiest version today.',
         tone: NotificationTone.rescue,
       );
     }
@@ -288,22 +430,21 @@ class NotificationService {
     final targetDate = today.add(Duration(days: daysAhead));
     final active = habits
         .where((h) => !h.isArchived && h.deletedAt == null)
+        .where((h) => !h.isPausedOn(targetDate))
         .where((h) => h.isScheduledOn(targetDate))
         .toList();
 
     if (active.isEmpty) return null;
 
-    // On day 0, only remind about build habits not yet completed today
     final pending = daysAhead == 0
-        ? active.where((h) => !h.isQuit && !h.isCompletedOn(today, now: today)).toList()
-        : active.where((h) => !h.isQuit).toList();
+        ? active.where((h) => !h.isCompletedOn(today, now: today)).toList()
+        : active;
 
     if (daysAhead == 0 && pending.isEmpty) {
-      return null; // Already finished everything today!
+      return null;
     }
     final pool = pending.isNotEmpty ? pending : active;
 
-    // Identify strongest regular habit (streak >= 2 or high 30d rate)
     Habit? regularHabit;
     var bestMomentumScore = -1;
     for (final h in pool) {
@@ -319,16 +460,18 @@ class NotificationService {
       }
     }
 
-    // Identify most neglected / irregular habit (different from regularHabit)
     Habit? neglectedHabit;
     var worstNeglectScore = 0;
     for (final h in pool) {
       if (h.id == regularHabit?.id) continue;
       final missed = h.missedScheduledDays(now: today) +
-          (h.isCompletedOn(today, now: today) ? (daysAhead > 1 ? daysAhead - 1 : 0) : daysAhead);
+          (h.isCompletedOn(today, now: today)
+              ? (daysAhead > 1 ? daysAhead - 1 : 0)
+              : daysAhead);
       final daysSinceCreated =
           today.difference(dateOnly(h.createdAt.toLocal())).inDays;
-      final lowRate = daysSinceCreated >= 3 && h.completionRate30d(now: today) < 45.0;
+      final lowRate =
+          daysSinceCreated >= 3 && h.completionRate30d(now: today) < 45.0;
       if (missed >= 2 || lowRate) {
         final score = missed * 10 + (lowRate ? 15 : 0);
         if (score > worstNeglectScore) {
@@ -380,7 +523,7 @@ class NotificationService {
   }
 
   /// Computes the next [maxSlots] upcoming local notification datetimes for [habit],
-  /// skipping already-completed today (for build habits) and respecting specificDays.
+  /// skipping already-completed today, paused rest days, and unscheduled specificDays.
   static List<DateTime> computeUpcomingDates(
     Habit habit, {
     required int hour,
@@ -389,11 +532,14 @@ class NotificationService {
     int maxSlots = _maxSlotsPerHabit,
   }) {
     final today = dateOnly(now);
-    final doneToday = !habit.isQuit && habit.isCompletedOn(today, now: today);
+    final doneToday = habit.isCompletedOn(today, now: today);
     final results = <DateTime>[];
 
-    for (var dayOffset = 0; dayOffset < 21 && results.length < maxSlots; dayOffset++) {
+    for (var dayOffset = 0;
+        dayOffset < 21 && results.length < maxSlots;
+        dayOffset++) {
       final candidateDay = today.add(Duration(days: dayOffset));
+      if (habit.isPausedOn(candidateDay)) continue;
       if (!habit.isScheduledOn(candidateDay)) continue;
       if (dayOffset == 0 && doneToday) continue;
 
@@ -410,50 +556,74 @@ class NotificationService {
     return results;
   }
 
-  NotificationDetails get _notificationDetails => const NotificationDetails(
-        android: AndroidNotificationDetails(
-          _channelId,
-          _channelName,
-          channelDescription: _channelDesc,
-          importance: Importance.high,
-          priority: Priority.high,
-          styleInformation: BigTextStyleInformation(''),
-        ),
-        iOS: DarwinNotificationDetails(
-          presentAlert: true,
-          presentBanner: true,
-          presentList: true,
-          presentBadge: true,
-          presentSound: true,
-        ),
-      );
+  NotificationDetails _buildNotificationDetails({
+    required bool includeHabitActions,
+  }) {
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        channelDescription: _channelDesc,
+        icon: 'ic_stat_todone',
+        importance: Importance.high,
+        priority: Priority.high,
+        styleInformation: const BigTextStyleInformation(''),
+        actions: includeHabitActions
+            ? const <AndroidNotificationAction>[
+                AndroidNotificationAction(
+                  actionMarkDone,
+                  '✓ Mark Done',
+                  showsUserInterface: false,
+                  cancelNotification: true,
+                ),
+                AndroidNotificationAction(
+                  actionSnooze30m,
+                  'Snooze 30m',
+                  showsUserInterface: false,
+                  cancelNotification: true,
+                ),
+              ]
+            : null,
+      ),
+      iOS: const DarwinNotificationDetails(
+        categoryIdentifier: 'todone_habit_actions',
+        presentAlert: true,
+        presentBanner: true,
+        presentList: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+  }
 
-  /// Syncs rolling adaptive reminders for all habits plus the optional Smart Daily Coach digest.
+  /// Syncs rolling exact adaptive reminders for all habits plus Smart Daily Coach.
   Future<void> syncHabitReminders(
     List<Habit> habits, {
     bool smartDigestEnabled = true,
     String smartDigestTime = '20:00',
+    bool globalRestActive = false,
   }) async {
     await init();
     if (!_supported || !_initialized) return;
+
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {}
+
+    if (globalRestActive) return;
 
     final activeHabits =
         habits.where((h) => !h.isArchived && h.deletedAt == null).toList();
     final habitsWithReminders =
         activeHabits.where((h) => h.reminderTime != null).toList();
 
-    final hasAnySchedule =
-        habitsWithReminders.isNotEmpty || (smartDigestEnabled && activeHabits.isNotEmpty);
+    final hasAnySchedule = habitsWithReminders.isNotEmpty ||
+        (smartDigestEnabled && activeHabits.isNotEmpty);
     if (hasAnySchedule) {
       await requestPermissions();
     }
 
-    // Cancel all old scheduled notifications cleanly so archived/deleted/completed
-    // habits never leave orphaned alarms behind.
-    try {
-      await _plugin.cancelAll();
-    } catch (_) {}
-
+    final exactAllowed = await canScheduleExactAlarms();
     final now = DateTime.now();
     final today = dateOnly(now);
 
@@ -486,15 +656,16 @@ class NotificationService {
           );
           await _scheduleOneShot(
             id: _slotNotificationId(habit.id, i),
+            habitId: habit.id,
             title: copy.title,
             body: copy.body,
             localDateTime: dt,
+            exactAllowed: exactAllowed,
           );
         }
       }
     }
 
-    // Schedule rolling Smart Daily Coach Digest
     if (smartDigestEnabled && activeHabits.isNotEmpty) {
       final parts = smartDigestTime.split(':');
       final hour = parts.length == 2 ? (int.tryParse(parts[0]) ?? 20) : 20;
@@ -517,9 +688,11 @@ class NotificationService {
 
         await _scheduleOneShot(
           id: _digestBaseId + scheduledDigestCount,
+          habitId: '',
           title: copy.title,
           body: copy.body,
           localDateTime: dt,
+          exactAllowed: exactAllowed,
         );
         scheduledDigestCount++;
       }
@@ -528,9 +701,11 @@ class NotificationService {
 
   Future<void> _scheduleOneShot({
     required int id,
+    required String habitId,
     required String title,
     required String body,
     required DateTime localDateTime,
+    required bool exactAllowed,
   }) async {
     try {
       final scheduled = tz.TZDateTime(
@@ -542,51 +717,78 @@ class NotificationService {
         localDateTime.minute,
       );
 
+      final payload = jsonEncode({
+        'habitId': habitId,
+        'title': title,
+        'body': body,
+      });
+
       await _plugin.zonedSchedule(
         id,
         title,
         body,
         scheduled,
-        _notificationDetails,
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        _buildNotificationDetails(includeHabitActions: habitId.isNotEmpty),
+        payload: payload,
+        androidScheduleMode: exactAllowed
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
       );
     } catch (e) {
       debugPrint('Failed to schedule notification $id: $e');
     }
   }
 
-  /// Sends an immediate personalized test notification built from the user's real habits
-  /// so they can verify permissions and preview their adaptive nudge copy right away.
   Future<TestNotificationResult> sendTestNotification({
     List<Habit> habits = const [],
   }) async {
+    final active =
+        habits.where((h) => !h.isArchived && h.deletedAt == null).toList();
+    final firstHabit = active.isNotEmpty ? active.first : null;
     final preview = buildSmartDailyDigest(habits) ??
-        (habits.where((h) => !h.isArchived && h.deletedAt == null).isNotEmpty
-            ? buildHabitNotificationCopy(
-                habits.firstWhere((h) => !h.isArchived && h.deletedAt == null),
-              )
+        (firstHabit != null
+            ? buildHabitNotificationCopy(firstHabit)
             : const SmartNotificationCopy(
                 title: 'To-Done Smart Reminders Active',
                 body:
-                    'You\'ll get momentum boosts for regular habits and gentle nudges for neglected ones.',
+                    'Exact local reminders with ✓ Mark Done and Snooze 30m actions are ready.',
                 tone: NotificationTone.steady,
               ));
 
     final granted = await requestPermissions();
+    final exactPermitted = await canScheduleExactAlarms();
     if (!_supported || !_initialized) {
-      return TestNotificationResult(granted: false, preview: preview);
+      return TestNotificationResult(
+        granted: false,
+        exactAlarmsPermitted: exactPermitted,
+        preview: preview,
+      );
     }
     try {
+      final payload = jsonEncode({
+        'habitId': firstHabit?.id ?? '',
+        'title': preview.title,
+        'body': preview.body,
+      });
       await _plugin.show(
         _testNotifId,
         preview.title,
         preview.body,
-        _notificationDetails,
+        _buildNotificationDetails(includeHabitActions: firstHabit != null),
+        payload: payload,
       );
-      return TestNotificationResult(granted: granted, preview: preview);
+      return TestNotificationResult(
+        granted: granted,
+        exactAlarmsPermitted: exactPermitted,
+        preview: preview,
+      );
     } catch (e) {
       debugPrint('Test notification failed: $e');
-      return TestNotificationResult(granted: false, preview: preview);
+      return TestNotificationResult(
+        granted: false,
+        exactAlarmsPermitted: exactPermitted,
+        preview: preview,
+      );
     }
   }
 }

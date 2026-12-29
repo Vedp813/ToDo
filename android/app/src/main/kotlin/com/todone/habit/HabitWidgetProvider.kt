@@ -1,4 +1,4 @@
-package com.app.todo
+package com.todone.habit
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -53,7 +53,7 @@ class HabitWidgetProvider : HomeWidgetProvider() {
     }
 
     companion object {
-        const val PREFS_NAME = "com.app.todo.HabitWidgetPrefs"
+        const val PREFS_NAME = "com.todone.habit.HabitWidgetPrefs"
         const val PREF_PREFIX_KEY = "habit_id_for_widget_"
 
         fun saveHabitIdForWidget(context: Context, appWidgetId: Int, habitId: String) {
@@ -212,6 +212,7 @@ class HabitWidgetProvider : HomeWidgetProvider() {
             val colorHex = habit.optString("color", "#8B5CF6")
             val streak = habit.optInt("streak", 0)
             val doneToday = habit.optBoolean("done_today", false)
+            val slippedQuit = habit.optBoolean("slipped_today", false)
             val isQuit = habit.optBoolean("is_quit", false)
             val todayLabel = habit.optString("today_label", "")
             val accentColor = parseAccentColor(colorHex)
@@ -230,7 +231,6 @@ class HabitWidgetProvider : HomeWidgetProvider() {
                 if (doneToday) accentColor else Color.parseColor("#94A3B8")
             )
 
-            val slippedQuit = isQuit && !doneToday
             views.setImageViewBitmap(
                 R.id.widget_checkin_btn,
                 renderCheckButtonBitmap(accentColor, doneToday, slippedQuit)
@@ -277,10 +277,10 @@ class HabitWidgetProvider : HomeWidgetProvider() {
             val canvas = Canvas(bitmap)
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
-            // HabitKit signature: empty past tiles use a subtle 15% tint of the habit's accent color!
             val emptyColor = blendTintedEmpty(accentColor, 0.15f)
             val futureColor = Color.argb(72, 30, 34, 48)
             val dangerColor = Color.argb(96, 239, 68, 68)
+            val shieldColor = Color.argb(150, 56, 189, 248) // Frosted Streak Shield tile (-0.5)
             val startCol = (totalWeeks - cols).coerceAtLeast(0)
 
             for (c in 0 until cols) {
@@ -294,7 +294,8 @@ class HabitWidgetProvider : HomeWidgetProvider() {
 
                     paint.color = when {
                         progress <= -1.5 -> futureColor
-                        progress < 0.0 -> dangerColor
+                        progress <= -0.9 -> dangerColor
+                        progress < -0.3 -> shieldColor
                         progress >= 1.0 -> accentColor
                         progress > 0.0 -> {
                             val alpha = ((0.32 + progress * 0.56).coerceIn(0.32, 0.88) * 255).toInt()

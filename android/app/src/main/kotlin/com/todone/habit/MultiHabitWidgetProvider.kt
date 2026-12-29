@@ -1,4 +1,4 @@
-package com.app.todo
+package com.todone.habit
 
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
@@ -19,8 +19,8 @@ import es.antonborri.home_widget.HomeWidgetProvider
 import org.json.JSONArray
 
 /**
- * HabitKit-style Multi-Habit List & 7-Day Micro-Grid Home Screen Widget.
- * Displays up to 4 active habits with individual 1-tap check-in buttons.
+ * HabitKit-style Multi-Habit List & 7-Day Micro-Grid Home Screen Widget (4x2 / 4x3 resizable).
+ * Displays up to 4 active habits with individual <100ms background 1-tap check-in buttons.
  */
 class MultiHabitWidgetProvider : HomeWidgetProvider() {
 
@@ -112,7 +112,7 @@ class MultiHabitWidgetProvider : HomeWidgetProvider() {
 
             val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
             val minHeightDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 130)
-            val maxRows = if (minHeightDp >= 180) 4 else 3
+            val maxRows = if (minHeightDp >= 170) 4 else 3
             val shown = habits.take(maxRows)
 
             for (i in ROW_IDS.indices) {
@@ -126,8 +126,7 @@ class MultiHabitWidgetProvider : HomeWidgetProvider() {
                 val name = h.optString("name", "Habit")
                 val accent = HabitWidgetProvider.parseAccentColor(h.optString("color", "#8B5CF6"))
                 val doneToday = h.optBoolean("done_today", false)
-                val isQuit = h.optBoolean("is_quit", false)
-                val slippedQuit = isQuit && !doneToday
+                val slippedQuit = h.optBoolean("slipped_today", false)
 
                 views.setTextViewText(NAME_IDS[i], name)
                 views.setImageViewBitmap(
@@ -180,11 +179,13 @@ class MultiHabitWidgetProvider : HomeWidgetProvider() {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
             val emptyColor = HabitWidgetProvider.blendTintedEmpty(accentColor, 0.16f)
             val dangerColor = Color.argb(100, 239, 68, 68)
+            val shieldColor = Color.argb(150, 56, 189, 248)
 
             for (i in 0 until 7) {
                 val p = recent[i]
                 paint.color = when {
-                    p < 0.0 -> dangerColor
+                    p <= -0.9 -> dangerColor
+                    p < -0.3 -> shieldColor
                     p >= 1.0 -> accentColor
                     p > 0.0 -> {
                         val alpha = ((0.35 + p * 0.55).coerceIn(0.35, 0.90) * 255).toInt()

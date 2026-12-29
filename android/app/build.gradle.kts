@@ -19,14 +19,16 @@ val hasReleaseKeystore = keystorePropertiesFile.exists() &&
     !releaseStoreFilePath.isNullOrBlank() &&
     file(releaseStoreFilePath).exists()
 
+val configuredAppId = (project.findProperty("appId") as String?)?.takeIf { it.isNotBlank() }
+    ?: "com.todone.habit"
+
 dependencies {
-    implementation(platform("com.google.firebase:firebase-bom:34.12.0"))
-    implementation("com.google.firebase:firebase-analytics")
+    // Zero Firebase Analytics dependency: 100% private by default with zero AD_ID or cold-boot telemetry.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 android {
-    namespace = "com.app.todo"
+    namespace = "com.todone.habit"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -41,11 +43,25 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.app.todo"
+        applicationId = configuredAppId
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += setOf("**/libdartjni.so")
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.kotlin_module"
+            )
+        }
     }
 
     signingConfigs {
@@ -61,9 +77,12 @@ android {
 
     buildTypes {
         release {
-            // Automatically uses production upload keystore when android/key.properties is present
-            // (local release signing or GitHub Actions CI/CD), and falls back cleanly to debug signing
-            // while Play Console credentials are still being provisioned.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

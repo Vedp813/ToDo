@@ -287,18 +287,11 @@ void main() {
       expect(find.text('Guitar Practice'), findsOneWidget);
       expect(find.text('🎸'), findsOneWidget);
 
-      // Settings -> Pure OLED swatch + Smart Daily Coach + Test Daily Reminder
+      // Settings -> Pure OLED swatch (unclipped responsive grid) + Smart Daily Coach + Test Daily Reminder
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
-      final swatchList = find.descendant(
-        of: find.byKey(const ValueKey('theme_preset_strip')),
-        matching: find.byType(Scrollable),
-      );
-      await tester.scrollUntilVisible(
-        find.text('Pure OLED'),
-        140,
-        scrollable: swatchList,
-      );
+      expect(find.text('Midnight Violet'), findsOneWidget);
+      expect(find.text('Pure OLED'), findsOneWidget);
       await tester.ensureVisible(find.text('Pure OLED'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pure OLED'));
